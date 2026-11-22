@@ -38,3 +38,4 @@ SOFTWARE.
 
 Web-SID browser DSP and waveform table from https://github.com/speccy88/Web-SID/tree/8c83052/docs
 "Phase Angle" is an original composition for this game.
+"Prism Drift" is an original composition for the Acid Trip mode.

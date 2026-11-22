@@ -1,16 +1,23 @@
 import {SIDcog,INTERNAL_RATE} from './dsp.mjs';
 import {LENGTH,TICK_RATE,makeScore} from './score.mjs';
 
+import {makeAcidScore} from './acid-score.mjs';
+
 export class ScorePlayer {
-  constructor(table,rate){
+  constructor(table,rate,acid=false){
     this.chip=new SIDcog(table);
     this.rate=rate;
-    this.frames=makeScore();
+    this.scores=[makeScore(),makeAcidScore()];
+    this.frames=this.scores[Number(acid)];
     this.sourcePhase=0;this.tickPhase=0;this.row=0;
     this.left=0;this.right=0;this.dc=0;this.input=0;this.tone=0;
     this.dcCoeff=Math.exp(-2*Math.PI*18/rate);
     this.toneCoeff=1-Math.exp(-2*Math.PI*6600/rate);
     this.chip.load(this.frames,0);
+  }
+  setAcid(acid){
+    this.frames=this.scores[Number(acid)];
+    this.chip.load(this.frames,this.row*25);
   }
   sample(){
     this.sourcePhase+=INTERNAL_RATE/this.rate;

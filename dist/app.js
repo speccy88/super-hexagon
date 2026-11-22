@@ -1,6 +1,9 @@
-import {acidColor,drawAcidBackdrop} from './acid.mjs';
+import {makeDefense,stepDefense} from './akka-engine.mjs';
+import {drawDefense} from './akka-art.mjs';
+import {defenseNames,defenseDescriptions,defenseStatus,defensePower,fieldDimensions,steerAim,changeDeck,fire} from './defense-ui.mjs';
+import {acidColor,drawAcidBackdrop,setAcidPattern,acidPatternNames} from './acid.mjs';
 import {sector,modes,makeRun,advance,playerR} from './engine.mjs';
-import {soundOn,soundVolume,unlock,music,silence,crash,readWaveform} from './audio.mjs';
+import {soundOn,soundVolume,unlock,music,silence,crash,readWaveform,defenseCue,setAcidMusic,trackTitles} from './audio.mjs';
 
 const $ = selector => document.querySelector(selector);
 const canvas = $('#game'), ctx = canvas.getContext('2d'), screenEl = $('#screen');
@@ -13,6 +16,10 @@ let level = modes.findIndex(m => m.id === savedMode);
 if (level < 0 && oldLevel !== null) level = modes.findIndex(m => m.legacyIndex === Number(oldLevel));
 if (level < 0) level = modes.findIndex(m => m.id === 'easy');
 
+const gameQuery=new URLSearchParams(location.search).get('game');
+let defense=gameQuery==='akka-arrh';
+let hexLevel=level, defenseLevel=Math.min(4,Math.max(0,Number(store.get('defenseLevel',1))||0))|0;
+if(defense)level=defenseLevel;
 let muted = store.get('muted','false') === 'true';
 let volume = Math.max(0, Math.min(100, Number(store.get('volume','65'))));
 if (!Number.isFinite(volume)) volume=65;
@@ -24,7 +31,17 @@ let reduced=motionPreference.matches;
 motionPreference.addEventListener('change', e=>{reduced=e.matches;trail=[];});
 const requestedVisual=new URLSearchParams(location.search).get('visual');
 let acid=requestedVisual==='acid'||(requestedVisual!=='classic'&&store.get('visual','classic')==='acid');
+let effectTime=0;
+const patternPicker=$('#pattern');
+acidPatternNames.forEach((name,i)=>patternPicker.add(new Option(name,String(i))));
+const storedPattern=Number(store.get('liquidPattern',-1));
+patternPicker.value=Number.isInteger(storedPattern)&&storedPattern>=0&&storedPattern<acidPatternNames.length?String(storedPattern):'-1';
+setAcidPattern(Number(patternPicker.value));
+patternPicker.onchange=()=>{setAcidPattern(Number(patternPicker.value));store.set('liquidPattern',patternPicker.value);};
 function applyVisual(){
+  $('.patternControl').hidden=!acid;
+  setAcidMusic(acid);
+  $('.trackTitle strong').textContent=trackTitles[Number(acid)];
   $('.shell').classList.toggle('acid',acid);
   $('#acidToggle').setAttribute('aria-pressed',String(acid));
 }
@@ -41,20 +58,24 @@ function toggleVisual(){
 $('#acidToggle').onclick=toggleVisual;
 applyVisual();
 const waveform=new Uint8Array(128), scope=$('#scope'), trace=scope.getContext('2d');
+function bestKey(){return (defense?'best.defense.':'best.')+modes[level].id;}
+function levelName(index=level){return defense?defenseNames[index]:modes[index].name;}
 function best() {
+  if(defense)return Math.max(0,Number(store.get(bestKey(),0))||0);
   const m=modes[level];
   const legacy=m.legacyIndex===null ? 0 : store.get('best'+m.legacyIndex,0);
   return Math.max(0,Number(store.get('best.'+m.id,legacy))||0);
 }
 function configure() {
   const m=modes[level];
-  $('#level').textContent=m.name;
-  $('#difficultyDescription').textContent=m.description;
-  $('#best').textContent=best().toFixed(2);
+  $('#level').textContent=levelName();
+  $('#difficultyDescription').textContent=defense?defenseDescriptions[level]:m.description;
+  $('#best').textContent=defense?best().toLocaleString():best().toFixed(2);
   $('#prev').disabled=level===0;
   $('#next').disabled=level===modes.length-1;
   document.querySelectorAll('.bars i').forEach((bar,n)=>bar.classList.toggle('active',n<=level));
-  store.set('mode',m.id);
+  if(defense){defenseLevel=level;store.set('defenseLevel',level);}
+  else{hexLevel=level;store.set('mode',m.id);}
 }
 function changeLevel(delta) {
   level=Math.max(0,Math.min(modes.length-1,level+delta));
@@ -63,6 +84,40 @@ function changeLevel(delta) {
 $('#next').onclick=()=>changeLevel(1);
 $('#prev').onclick=()=>changeLevel(-1);
 
+function configureGame(){
+  $('.shell').classList.toggle('defense',defense);
+  $('#pickHex').setAttribute('aria-pressed',String(!defense));
+  $('#pickDefense').setAttribute('aria-pressed',String(defense));
+  $('h1 span').textContent=defense?'AKKA':'SUPER';
+  $('h1 b').textContent=defense?'ARRH':'HEXAGON';
+  $('#intro').innerHTML=defense?'Bomb swarms to start a chain.<br> Defend the pods on both decks.':'Rotate through the gaps.<br> Survive as long as you can.';
+  $('.timeBox small').textContent=defense?'pts':'s';
+  $('.record small').textContent=defense?' pts':'s';
+  $('.resultStats div:first-child small').textContent=defense?'SCORE':'TIME';
+  $('.resultStats div:last-child small').textContent=defense?'BEST CHAIN':'WALLS PASSED';
+  $('.controls .keys').hidden=defense;$('.defKeys').hidden=!defense;
+  $('.mobilekeys').textContent=defense?'Select a weapon, then tap your target.':'Hold either side of the arena to rotate.';
+  $('#defHelp').hidden=!defense;
+  $('#credit').innerHTML=defense?'Inspired by <a href="https://atari.com/products/akka-arrh" target="_blank" rel="noopener">Akka Arrh by Llamasoft and Atari</a>':'Original game by <a href="https://superhexagon.com/" target="_blank" rel="noopener">Terry Cavanagh</a>';
+  const name=defense?'Akka Arrh':'Super Hexagon';
+  screenEl.setAttribute('aria-label',name+' game');document.title=name+' | Hex Arcade';
+  canvas.setAttribute('aria-label',defense?'Two-deck turret defense arena':'Rotating hexagonal arena');
+  configure();
+}
+function selectGame(next){
+  if(defense===next)return;
+  defense=next;level=defense?defenseLevel:hexLevel;
+  run=null;display('menu');configureGame();
+  const url=new URL(location.href);
+  if(defense)url.searchParams.set('game','akka-arrh');else url.searchParams.delete('game');
+  history.replaceState(history.state,'',url);
+}
+$('#pickHex').onclick=()=>selectGame(false);$('#pickDefense').onclick=()=>selectGame(true);
+$('#defHelp').onclick=()=>$('#defGuide').showModal();
+$('#deckSwitch').onclick=()=>{if(defense&&state==='play')changeDeck(run);};
+for(const weapon of ['bomb','shot']){
+  $('#'+weapon).onclick=()=>{if(defense&&state==='play'){run.weapon=weapon;defenseStatus(run);}};
+}
 function updateSound() {
   soundOn(!muted);
   soundVolume(volume/100);
@@ -94,38 +149,43 @@ function clearInput(){keys.clear();pointers.clear();acc=0;}
 function display(next) {
   state=next;
   clearInput();
+  $('.shell').classList.toggle('playActive',next==='play');
+  $('#defHud').hidden=!(defense&&next==='play');
+  $('#pickHex').disabled=next==='play'&&defense;$('#pickDefense').disabled=next==='play'&&!defense;
   $('#menu').hidden=next!=='menu';
   $('.live').hidden=next!=='play';
   $('.result').hidden=!['over','paused'].includes(next);
   screenEl.classList.toggle('playing',next!=='menu');
-  $('#status').textContent={menu:'READY',play:modes[level].name,paused:'PAUSED',over:'RUN COMPLETE'}[next];
-  $('.touchHint').hidden=!(next==='play'&&matchMedia('(pointer:coarse)').matches);
+  $('#status').textContent={menu:'READY',play:levelName(),paused:'PAUSED',over:'RUN COMPLETE'}[next];
+  $('.touchHint').hidden=!(next==='play'&&!defense&&matchMedia('(pointer:coarse)').matches);
 }
 function start() {
   unlock();
-  run=makeRun(level);trail=[];last=0;
+  run=defense?makeDefense(level):makeRun(level);trail=[];last=0;
+  if(defense){run.weapon='bomb';defenseStatus(run);}
   display('play');
-  $('#timer').textContent='0.00';
+  $('#timer').textContent=defense?'0':'0.00';
   if(musicEnabled)transport(true);
   document.activeElement?.blur();
 }
 function showResult(paused,record=false) {
   display(paused?'paused':'over');
-  $('#resultMode').textContent=modes[level].name;
+  $('#resultMode').textContent=defense?'WAVE '+run.wave+' · '+levelName():levelName();
   $('#resultTitle').textContent=paused?'PAUSED':'GAME OVER';
-  $('#scoreTime').textContent=run.time.toFixed(2)+' s';
-  $('#passed').textContent=run.cleared;
-  $('#resultText').textContent=record?'New personal best':'Best time  '+best().toFixed(2)+' s';
+  $('#scoreTime').textContent=defense?run.score.toLocaleString():run.time.toFixed(2)+' s';
+  $('#passed').textContent=defense?'×'+run.maxCombo:run.cleared;
+  $('#resultText').textContent=record?'New personal best':defense?'Best score  '+best().toLocaleString():'Best time  '+best().toFixed(2)+' s';
   $('#again').textContent=paused?'RESUME':'TRY AGAIN';
   $('#easier').hidden=paused||level===0;
-  if(level>0)$('#easier').textContent='Try '+modes[level-1].name.toLowerCase()+' mode';
+  if(level>0)$('#easier').textContent='Try '+levelName(level-1).toLowerCase()+' mode';
   $('#again').focus({preventScroll:true});
 }
 function pause(){if(state==='play'){transport(false);showResult(true);}}
 function resume(){unlock();display('play');last=0;if(musicEnabled)transport(true);document.activeElement?.blur();}
 function gameOver(){
-  const record=run.time>best();
-  if(record)store.set('best.'+modes[level].id,run.time);
+  const value=defense?run.score:run.time;
+  const record=value>best();
+  if(record)store.set(bestKey(),value);
   configure();crash();showResult(false,record);
 }
 function toMenu(){display('menu');$('#start').focus({preventScroll:true});}
@@ -147,7 +207,17 @@ function fullLabel(){$('#full').setAttribute('aria-label',document.fullscreenEle
 document.addEventListener('fullscreenchange',fullLabel);
 const leftKeys=['ArrowLeft','KeyA'],rightKeys=['ArrowRight','KeyD'];
 addEventListener('keydown',e=>{
-  if(e.metaKey||e.ctrlKey||e.altKey||e.target.matches('input'))return;
+  if(e.metaKey||e.ctrlKey||e.altKey||e.target.matches('input,select')||$('#defGuide').open)return;
+  if(defense&&state==='play'&&['KeyZ','KeyX','KeyC','ArrowUp','ArrowDown','KeyW','KeyS','Space'].includes(e.code)){
+    if(e.code==='Space'&&e.target.closest('button'))return;
+    e.preventDefault();
+    if(e.code==='KeyC'){if(!e.repeat)changeDeck(run);}
+    else if(['KeyZ','KeyX','Space'].includes(e.code)){
+      const weapon=e.code==='KeyX'?'shot':e.code==='KeyZ'?'bomb':defensePower(run);
+      if(!e.repeat)fire(run,weapon);
+    }else keys.add(e.code);
+    return;
+  }
   const k=e.code;
   if(k==='Escape'&&!e.repeat){
     if(state==='play')pause();else if(state==='paused')resume();else if(state==='over')toMenu();
@@ -168,11 +238,26 @@ function setPointer(e){
   const box=screenEl.getBoundingClientRect();
   pointers.set(e.pointerId,e.clientX-box.left<box.width/2?-1:1);
 }
+function aimPointer(e){
+  const box=canvas.getBoundingClientRect();
+  const {cx,cy,scale}=fieldDimensions(w,h,false);
+  const x=(e.clientX-box.left-cx)/scale, y=(e.clientY-box.top-cy)/scale;
+  const radius=Math.hypot(x,y),clamp=Math.max(1,radius);
+  run.aim={x:x/clamp,y:y/clamp};
+  return radius<=1.06;
+}
+screenEl.addEventListener('contextmenu',e=>{if(defense&&state==='play')e.preventDefault();});
 screenEl.addEventListener('pointerdown',e=>{
-  if(state!=='play'||e.target.closest('button'))return;
-  e.preventDefault();setPointer(e);screenEl.setPointerCapture(e.pointerId);
+  if(state!=='play'||e.target.closest('button,label,select'))return;
+  e.preventDefault();
+  if(defense){
+    if((e.button===0||e.button===2)&&aimPointer(e))fire(run,e.button===2?'shot':defensePower(run));
+    return;
+  }
+  setPointer(e);screenEl.setPointerCapture(e.pointerId);
 });
-screenEl.addEventListener('pointermove',e=>{if(pointers.has(e.pointerId))setPointer(e);});
+screenEl.addEventListener('pointermove',e=>{if(defense&&state==='play'&&!e.target.closest('button,label,select'))aimPointer(e);
+  else if(pointers.has(e.pointerId))setPointer(e);});
 for(const ev of ['pointerup','pointercancel','lostpointercapture'])screenEl.addEventListener(ev,e=>pointers.delete(e.pointerId));
 addEventListener('blur',()=>{clearInput();pause();});
 document.addEventListener('visibilitychange',()=>{
@@ -206,7 +291,7 @@ function hero(){
  const mobile=w<640&&h>w*.85, cx=mobile?w*.69:w*.745, cy=mobile?h*.241:h*.515, scale=mobile?Math.min(w*.52,h*.32):Math.min(w*.273,h*.50);
  const rot=-.23+Math.sin(time*.16)*.065;
  const hue=modes[level].hue,col=(s,l)=>'hsl('+hue+' '+s+'% '+l+'%)';
- if(acid)drawAcidBackdrop(ctx,{w,h,cx,cy,scale,rot,time,reduced,menu:true});
+ if(acid)drawAcidBackdrop(ctx,{w,h,cx,cy,scale,rot,time:effectTime,reduced,menu:true});
  ctx.save();ctx.translate(cx,cy);
  if(!acid){
    rays(Math.max(w,h)*3,rot,hue);
@@ -214,7 +299,7 @@ function hero(){
  }
  const bands=[[.28,.105,0,5],[.54,.135,2,4],[.85,.16,4,5],[1.20,.155,1,4],[1.58,.22,4,4],[2.05,.18,0,5]];
  bands.forEach(([r,th,from,len],i)=>{
-   const R=r*scale,T=th*scale;
+   const R=r*scale,T=th*scale*(acid?.5:1);
    const angle=acid?rot+.14*i+(reduced?0:.19*Math.sin(time*.34+i*.8)):rot;
    ctx.save();ctx.translate(0,Math.max(4,scale*.027));
    ring(R,T,from,len,angle,acid?'#2d1549':col(73,24));ctx.restore();
@@ -240,7 +325,7 @@ function arena() {
   const m=modes[level],s=Math.min(w,h)*.48,rot=run.rotation,clock=run.time;
   const hue=m.hue+(reduced?0:9*Math.sin(clock*.32));
   const ink=(sat,l)=>'hsl('+hue+' '+sat+'% '+l+'%)';
-  if(acid)drawAcidBackdrop(ctx,{w,h,cx:w/2,cy:h/2,scale:s,rot,time:clock,reduced,menu:false});
+  if(acid)drawAcidBackdrop(ctx,{w,h,cx:w/2,cy:h/2,scale:s,rot,time:effectTime,reduced,menu:false});
   ctx.save();ctx.translate(w/2,h/2);
   if(!acid){
     rays(Math.max(w,h)*2,rot,hue);
@@ -298,8 +383,28 @@ function drawScope(){
 }
 function frame(ts){
   const dt=Math.min((ts-(last||ts))/1000,.09);last=ts;
-  if(!reduced)time+=dt;
-  if(state==='play'){
+  if(!reduced){
+    time+=dt;
+    if(acid&&(state==='menu'||state==='play'))effectTime+=dt;
+  }
+  if(state==='play'&&defense){
+    const horizontal=Number(rightKeys.some(k=>keys.has(k)))-Number(leftKeys.some(k=>keys.has(k)));
+    const vertical=Number(keys.has('ArrowDown')||keys.has('KeyS'))-Number(keys.has('ArrowUp')||keys.has('KeyW'));
+    if(horizontal||vertical){
+      const distance=dt*.98/Math.hypot(horizontal,vertical);
+      steerAim(run,horizontal*distance,vertical*distance);
+    }
+    const kills=run.kills, before=run.combo, breached=run.breached, pods=run.pods, wave=run.wave,ammo=run.ammo;
+    const intermission=run.intermission!==null;
+    stepDefense(run,dt);
+    if(run.kills>kills)defenseCue('chain',run.combo);
+    if(kills!==run.kills||before!==run.combo||ammo!==run.ammo||breached!==run.breached||pods!==run.pods||wave!==run.wave||intermission!==(run.intermission!==null)||run.hudDirty){
+      defenseStatus(run);run.hudDirty=false;
+    }
+    $('#timer').textContent=run.score.toLocaleString();
+    $('#status').textContent='WAVE '+String(run.wave).padStart(2,'0');
+    if(!run.alive)gameOver();
+  }else if(state==='play'){
     const touch=[...pointers.values()];
     const direction=Number(rightKeys.some(k=>keys.has(k))||touch.includes(1))-Number(leftKeys.some(k=>keys.has(k))||touch.includes(-1));
     acc+=dt;
@@ -310,8 +415,11 @@ function frame(ts){
     if(!run.alive)gameOver();
   }
   ctx.setTransform(ratio,0,0,ratio,0,0);ctx.fillStyle='#181512';ctx.fillRect(0,0,w,h);
-  if(state==='menu')hero();else arena();
+  if(defense){
+    const menu=state==='menu';
+    drawDefense(ctx,{...fieldDimensions(w,h,menu),w,h,time:menu?time:run.time,visualTime:effectTime,reduced,acid,run:menu?null:run,menu});
+  }else if(state==='menu')hero();else arena();
   drawScope();
   requestAnimationFrame(frame);
 }
-configure();updateSound();resize();requestAnimationFrame(frame);
+configureGame();updateSound();resize();requestAnimationFrame(frame);
