@@ -1,34 +1,165 @@
-import {TAU,sector,modes,makeRun,advance,playerR} from './engine.mjs';
-import {soundOn,unlock,music,silence,crash} from './audio.mjs';
-const $=q=>document.querySelector(q), canvas=$('#game'),ctx=canvas.getContext('2d'),screenEl=$('#screen');
-const store={get(k,d){try{return localStorage.getItem('hexarcade.'+k)??d}catch{return d}},set(k,v){try{localStorage.setItem('hexarcade.'+k,v)}catch{}}};
-let level=Math.max(0,Math.min(2,Number(store.get('level',0))||0))|0, muted=store.get('muted','false')==='true';
-let state='menu',run,keys=new Set(),pointers=new Map(),last=0,time=0,w=0,h=0,ratio=1,acc=0;
+import {sector,modes,makeRun,advance,playerR} from './engine.mjs';
+import {soundOn,soundVolume,unlock,music,silence,crash,readWaveform} from './audio.mjs';
+
+const $ = selector => document.querySelector(selector);
+const canvas = $('#game'), ctx = canvas.getContext('2d'), screenEl = $('#screen');
+const store = {
+  get(key, fallback) { try {return localStorage.getItem('hexarcade.' + key) ?? fallback;} catch {return fallback;} },
+  set(key, value) { try {localStorage.setItem('hexarcade.' + key, value);} catch {} }
+};
+const savedMode = store.get('mode', null), oldLevel = store.get('level', null);
+let level = modes.findIndex(m => m.id === savedMode);
+if (level < 0 && oldLevel !== null) level = modes.findIndex(m => m.legacyIndex === Number(oldLevel));
+if (level < 0) level = modes.findIndex(m => m.id === 'easy');
+
+let muted = store.get('muted','false') === 'true';
+let volume = Math.max(0, Math.min(100, Number(store.get('volume','65'))));
+if (!Number.isFinite(volume)) volume=65;
+let playingMusic=false, musicEnabled=true, backgroundMusic=false;
+let state='menu',run,last=0,time=0,w=0,h=0,ratio=1,acc=0,trail=[];
+const keys=new Set(), pointers=new Map();
 const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
-function best(){return Math.max(0,Number(store.get('best'+level,0))||0)}
-function configure(){ $('#level').textContent=modes[level].name;$('#best').textContent=best().toFixed(2);document.querySelectorAll('.bars i').forEach((i,n)=>i.classList.toggle('active',n<=level));store.set('level',level)}
-function updateSound(){soundOn(!muted);$('#sound use').setAttribute('href',muted?'#muted':'#vol');$('#sound span').textContent=muted?'SOUND OFF':'SOUND ON';$('#sound').setAttribute('aria-label',muted?'Enable sound':'Mute sound');store.set('muted',muted)}
-function mode(direction){level=(level+direction+3)%3;configure()}
-$('#next').onclick=()=>mode(1);$('#prev').onclick=()=>mode(-1);
-$('#sound').onclick=()=>{unlock();muted=!muted;updateSound()};
-function clearInput(){keys.clear();pointers.clear();acc=0}
-function display(next){state=next;clearInput();$('#menu').hidden=next!=='menu';$('.live').hidden=next!=='play';$('.result').hidden=!['over','paused'].includes(next);screenEl.classList.toggle('playing',next!=='menu');$('#status').textContent={menu:'READY',play:modes[level].name,paused:'PAUSED',over:'RUN COMPLETE'}[next];$('.touchHint').hidden=!(next==='play'&&matchMedia('(pointer:coarse)').matches)}
-function start(){unlock();run=makeRun(level);display('play');$('#timer').textContent='0.00';music(level);document.activeElement?.blur()}
-function pause(){if(state!=='play')return;silence();display('paused');$('#resultTitle').textContent='PAUSED';$('#resultText').textContent='Survival time  '+run.time.toFixed(2)+' s';$('#again').textContent='RESUME';$('#again').focus({preventScroll:true})}
-function resume(){unlock();display('play');music(level);document.activeElement?.blur()}
-function gameOver(){const elapsed=run.time,record=elapsed>best();if(record)store.set('best'+level,elapsed);configure();crash();display('over');$('#resultTitle').textContent='GAME OVER';$('#resultText').textContent=(record?'New best':'Survival time')+'  '+elapsed.toFixed(2)+' s';$('#again').textContent='TRY AGAIN';$('#again').focus({preventScroll:true})}
-$('#start').onclick=start;$('#again').onclick=()=>state==='paused'?resume():start();$('#pause').onclick=pause;$('#back').onclick=()=>{silence();display('menu');$('#start').focus()};
-$('#full').onclick=async()=>{const shell=$('.shell');try{if(document.fullscreenElement)await document.exitFullscreen();else if(shell.requestFullscreen)await shell.requestFullscreen();else shell.classList.toggle('expanded')}catch{shell.classList.toggle('expanded')}fullLabel()};
-function fullLabel(){$('#full').setAttribute('aria-label',document.fullscreenElement||$('.shell').classList.contains('expanded')?'Exit fullscreen':'Enter fullscreen')}
+const waveform=new Uint8Array(128), scope=$('#scope'), trace=scope.getContext('2d');
+function best() {
+  const m=modes[level];
+  const legacy=m.legacyIndex===null ? 0 : store.get('best'+m.legacyIndex,0);
+  return Math.max(0,Number(store.get('best.'+m.id,legacy))||0);
+}
+function configure() {
+  const m=modes[level];
+  $('#level').textContent=m.name;
+  $('#difficultyDescription').textContent=m.description;
+  $('#best').textContent=best().toFixed(2);
+  $('#prev').disabled=level===0;
+  $('#next').disabled=level===modes.length-1;
+  document.querySelectorAll('.bars i').forEach((bar,n)=>bar.classList.toggle('active',n<=level));
+  store.set('mode',m.id);
+}
+function changeLevel(delta) {
+  level=Math.max(0,Math.min(modes.length-1,level+delta));
+  configure();
+}
+$('#next').onclick=()=>changeLevel(1);
+$('#prev').onclick=()=>changeLevel(-1);
+
+function updateSound() {
+  soundOn(!muted);
+  soundVolume(volume/100);
+  $('#sound use').setAttribute('href',muted?'#muted':'#vol');
+  $('#sound span').textContent=muted?'SOUND OFF':'SOUND ON';
+  $('#sound').setAttribute('aria-label',muted?'Enable sound':'Mute sound');
+  $('#volume').value=volume;
+  $('#volumeValue').textContent=volume+'%';
+  store.set('muted',muted);
+  store.set('volume',volume);
+}
+function transport(on) {
+  if(on){unlock();music(level);} else silence();
+  playingMusic=on;
+  const label=on?'Pause soundtrack':'Play soundtrack';
+  $('#previewMusic').setAttribute('aria-label',label);
+  $('#previewMusic').title=label;
+  $('#previewMusic use').setAttribute('href',on?'#stopmusic':'#play');
+  $('#previewMusic span').textContent=on?'PAUSE':'LISTEN';
+}
+$('#previewMusic').onclick=()=>{
+  musicEnabled=!playingMusic;
+  if(musicEnabled && muted){muted=false;updateSound();}
+  transport(musicEnabled);
+};
+$('#sound').onclick=()=>{unlock();muted=!muted;updateSound();};
+$('#volume').oninput=e=>{volume=Number(e.target.value);if(volume>0)muted=false;updateSound();};
+function clearInput(){keys.clear();pointers.clear();acc=0;}
+function display(next) {
+  state=next;
+  clearInput();
+  $('#menu').hidden=next!=='menu';
+  $('.live').hidden=next!=='play';
+  $('.result').hidden=!['over','paused'].includes(next);
+  screenEl.classList.toggle('playing',next!=='menu');
+  $('#status').textContent={menu:'READY',play:modes[level].name,paused:'PAUSED',over:'RUN COMPLETE'}[next];
+  $('.touchHint').hidden=!(next==='play'&&matchMedia('(pointer:coarse)').matches);
+}
+function start() {
+  unlock();
+  run=makeRun(level);trail=[];last=0;
+  display('play');
+  $('#timer').textContent='0.00';
+  if(musicEnabled)transport(true);
+  document.activeElement?.blur();
+}
+function showResult(paused,record=false) {
+  display(paused?'paused':'over');
+  $('#resultMode').textContent=modes[level].name;
+  $('#resultTitle').textContent=paused?'PAUSED':'GAME OVER';
+  $('#scoreTime').textContent=run.time.toFixed(2)+' s';
+  $('#passed').textContent=run.cleared;
+  $('#resultText').textContent=record?'New personal best':'Best time  '+best().toFixed(2)+' s';
+  $('#again').textContent=paused?'RESUME':'TRY AGAIN';
+  $('#easier').hidden=paused||level===0;
+  if(level>0)$('#easier').textContent='Try '+modes[level-1].name.toLowerCase()+' mode';
+  $('#again').focus({preventScroll:true});
+}
+function pause(){if(state==='play'){transport(false);showResult(true);}}
+function resume(){unlock();display('play');last=0;if(musicEnabled)transport(true);document.activeElement?.blur();}
+function gameOver(){
+  const record=run.time>best();
+  if(record)store.set('best.'+modes[level].id,run.time);
+  configure();crash();showResult(false,record);
+}
+function toMenu(){display('menu');$('#start').focus({preventScroll:true});}
+$('#start').onclick=start;
+$('#again').onclick=()=>state==='paused'?resume():start();
+$('#easier').onclick=()=>{changeLevel(-1);start();};
+$('#pause').onclick=pause;
+$('#back').onclick=toMenu;
+$('#full').onclick=async()=>{
+  const shell=$('.shell');
+  try{
+    if(document.fullscreenElement)await document.exitFullscreen();
+    else if(shell.requestFullscreen)await shell.requestFullscreen();
+    else shell.classList.toggle('expanded');
+  }catch{shell.classList.toggle('expanded');}
+  fullLabel();
+};
+function fullLabel(){$('#full').setAttribute('aria-label',document.fullscreenElement||$('.shell').classList.contains('expanded')?'Exit fullscreen':'Enter fullscreen');}
 document.addEventListener('fullscreenchange',fullLabel);
-addEventListener('keydown',e=>{if(e.metaKey||e.ctrlKey||e.altKey)return;const k=e.code;if(['ArrowLeft','ArrowRight','KeyA','KeyD'].includes(k)){e.preventDefault();if(state==='menu'&&!e.repeat)mode(k==='ArrowLeft'||k==='KeyA'?-1:1);else keys.add(k)}
- if(k==='Space'){if(state==='menu'&&document.activeElement?.matches('button:not(#start)'))return;e.preventDefault();if(!e.repeat){if(state==='over'||state==='menu')start();else if(state==='paused')resume()}}
- if(k==='Escape'&&!e.repeat){if(state==='play')pause();else if(state==='paused')resume();else if(state==='over')display('menu')}
- if(k==='KeyM'&&!e.repeat)$('#sound').click()});
+const leftKeys=['ArrowLeft','KeyA'],rightKeys=['ArrowRight','KeyD'];
+addEventListener('keydown',e=>{
+  if(e.metaKey||e.ctrlKey||e.altKey||e.target.matches('input'))return;
+  const k=e.code;
+  if(k==='Escape'&&!e.repeat){
+    if(state==='play')pause();else if(state==='paused')resume();else if(state==='over')toMenu();
+  }else if(k==='KeyM'&&!e.repeat)$('#sound').click();
+  else if(leftKeys.includes(k)||rightKeys.includes(k)){
+    e.preventDefault();
+    if(state==='menu'&&!e.repeat)changeLevel(leftKeys.includes(k)?-1:1);
+    if(state==='play')keys.add(k);
+  }else if(k==='Space'){
+    if(e.target.closest('button')&&!e.target.matches('#again,#start,#prev,#next'))return;
+    e.preventDefault();
+    if(!e.repeat){if(state==='over'||state==='menu')start();else if(state==='paused')resume();}
+  }
+});
 addEventListener('keyup',e=>keys.delete(e.code));
-screenEl.addEventListener('pointerdown',e=>{if(state!=='play'||e.target.closest('button'))return;e.preventDefault();const box=screenEl.getBoundingClientRect();pointers.set(e.pointerId,e.clientX-box.left<box.width/2?-1:1);screenEl.setPointerCapture(e.pointerId)});
+function setPointer(e){
+  const box=screenEl.getBoundingClientRect();
+  pointers.set(e.pointerId,e.clientX-box.left<box.width/2?-1:1);
+}
+screenEl.addEventListener('pointerdown',e=>{
+  if(state!=='play'||e.target.closest('button'))return;
+  e.preventDefault();setPointer(e);screenEl.setPointerCapture(e.pointerId);
+});
+screenEl.addEventListener('pointermove',e=>{if(pointers.has(e.pointerId))setPointer(e);});
 for(const ev of ['pointerup','pointercancel','lostpointercapture'])screenEl.addEventListener(ev,e=>pointers.delete(e.pointerId));
-addEventListener('blur',()=>{clearInput();pause()});document.addEventListener('visibilitychange',()=>{if(document.hidden)pause()});
+addEventListener('blur',()=>{clearInput();pause();});
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden){
+    backgroundMusic=playingMusic&&state!=='play';
+    pause();
+    if(playingMusic)transport(false);
+  }else if(backgroundMusic){backgroundMusic=false;transport(true);}
+});
 function resize(){w=canvas.clientWidth;h=canvas.clientHeight;ratio=Math.min(devicePixelRatio||1,2);canvas.width=Math.round(w*ratio);canvas.height=Math.round(h*ratio)}
 new ResizeObserver(resize).observe(canvas);
 function point(r,a){return [r*Math.cos(a),r*Math.sin(a)]}
@@ -55,13 +186,68 @@ function hero(){
  for(let i=0;i<53;i++){const x=((i*7919)%1021)/1021*w-cx,y=((i*479)%1013)/1013*h-cy;ctx.fillStyle=i%4===0?'#edc1a777':'#db705566';ctx.fillRect(x,y,i%4===0?3:2,i%7===0?4:2)}
  ctx.restore();
 }
-function arena(){const m=modes[level],s=Math.min(w,h)*.48,rot=run.rotation;
- const hue=m.hue+(reduced?0:12*Math.sin(run.time*.32));ctx.save();ctx.translate(w/2,h/2);rays(Math.max(w,h)*2,rot,hue);
- for(let j=0;j<6;j++)ring(s*(.35+j*.27),1,0,6,rot,'hsla('+hue+' 35% 45% / .17)');
- for(const wall of run.walls){for(let i=0;i<6;i++)if(!wall.open.includes(i)){ring(Math.max(0,wall.r)*s,wall.width*s,i,1,rot,'hsl('+hue+' 94% '+(i%2?58:52)+'%)')}}
- core(s*(.127+(reduced?0:.004*Math.sin(run.time*12))),rot,hue,false);
- const a=rot+run.angle;poly([point(s*(playerR+.032),a),point(s*(playerR-.022),a-.077),point(s*(playerR-.022),a+.077)],'#d5ff75');ctx.restore()}
-function frame(ts){const dt=Math.min((ts-(last||ts))/1000,.09);last=ts;if(!reduced)time+=dt;
- if(state==='play'){const directions=[...pointers.values()];const right=keys.has('ArrowRight')||keys.has('KeyD')||directions.includes(1),left=keys.has('ArrowLeft')||keys.has('KeyA')||directions.includes(-1);acc+=dt;while(acc>=1/120&&run.alive){advance(run,1/120,Number(right)-Number(left));acc-=1/120}$('#timer').textContent=run.time.toFixed(2);if(!run.alive)gameOver()}
- ctx.setTransform(ratio,0,0,ratio,0,0);ctx.fillStyle='#181512';ctx.fillRect(0,0,w,h);if(state==='menu')hero();else arena();requestAnimationFrame(frame)}
+function arena() {
+  const m=modes[level],s=Math.min(w,h)*.48,rot=run.rotation;
+  const hue=m.hue+(reduced?0:9*Math.sin(run.time*.32));
+  const ink=(sat,l)=>'hsl('+hue+' '+sat+'% '+l+'%)';
+  ctx.save();ctx.translate(w/2,h/2);rays(Math.max(w,h)*2,rot,hue);
+  for(let j=0;j<10;j++)ring(s*(.33+j*.19),1,0,6,rot,ink(38,19));
+  for(const wall of run.walls){
+    const r=Math.max(0,wall.r)*s,thickness=wall.width*s;
+    for(let i=0;i<6;i++){
+      if(wall.open.includes(i))continue;
+      ring(r,thickness,i,1,rot,ink(87,[49,55,52,57,50,53][i]));
+      ring(r,Math.min(2,thickness),i,1,rot,ink(96,73));
+    }
+  }
+  const guide=m.id==='practice'&&run.walls.find(wall=>!wall.passed);
+  if(guide){
+    ctx.strokeStyle='#c8ff7877';ctx.lineWidth=2;
+    for(const i of guide.open){
+      ctx.beginPath();ctx.arc(0,0,playerR*s,rot+i*sector+.014,rot+(i+1)*sector-.014);ctx.stroke();
+    }
+  }
+  core(s*(.126+(reduced?0:.003*Math.cos(run.time*7))),rot,hue,false);
+  const a=rot+run.angle;
+  if(!reduced && trail.length>1){
+    ctx.lineWidth=Math.max(2,s*.012);ctx.lineCap='round';
+    for(let i=1;i<trail.length;i++){
+      const p=point(playerR*s,rot+trail[i-1]),q=point(playerR*s,rot+trail[i]);
+      ctx.strokeStyle='rgba(211,255,124,'+(.4*i/trail.length)+')';
+      ctx.beginPath();ctx.moveTo(...p);ctx.lineTo(...q);ctx.stroke();
+    }
+  }
+  poly([point(s*(playerR+.032),a),point(s*(playerR-.022),a-.077),point(s*(playerR-.022),a+.077)],'#e0ff89');
+  ctx.restore();
+}
+function drawScope(){
+  if(!scope.clientWidth)return;
+  const width=Math.round(scope.clientWidth*ratio),height=Math.round(scope.clientHeight*ratio);
+  if(scope.width!==width||scope.height!==height){scope.width=width;scope.height=height;}
+  readWaveform(waveform);
+  trace.clearRect(0,0,width,height);trace.beginPath();
+  waveform.forEach((sample,i)=>{
+    const x=width*i/(waveform.length-1),y=height*(.5+(sample-128)/150);
+    if(i===0)trace.moveTo(x,y);else trace.lineTo(x,y);
+  });
+  trace.strokeStyle=playingMusic&&!muted?'#bbf16d':'#697458';
+  trace.lineWidth=1.2*ratio;trace.stroke();
+}
+function frame(ts){
+  const dt=Math.min((ts-(last||ts))/1000,.09);last=ts;
+  if(!reduced)time+=dt;
+  if(state==='play'){
+    const touch=[...pointers.values()];
+    const direction=Number(rightKeys.some(k=>keys.has(k))||touch.includes(1))-Number(leftKeys.some(k=>keys.has(k))||touch.includes(-1));
+    acc+=dt;
+    while(acc>=1/120&&run.alive){advance(run,1/120,direction);acc-=1/120;}
+    trail.push(run.angle);if(trail.length>6)trail.shift();
+    $('#timer').textContent=run.time.toFixed(2);
+    if(!run.alive)gameOver();
+  }
+  ctx.setTransform(ratio,0,0,ratio,0,0);ctx.fillStyle='#181512';ctx.fillRect(0,0,w,h);
+  if(state==='menu')hero();else arena();
+  drawScope();
+  requestAnimationFrame(frame);
+}
 configure();updateSound();resize();requestAnimationFrame(frame);

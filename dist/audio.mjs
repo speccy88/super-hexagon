@@ -1,21 +1,94 @@
-let ctx,master,next=0,step=0,clock,enabled=true;
-const melody=[0,7,12,10,7,3,10,7,0,12,15,12,10,7,3,7];
-function tone(freq,time,length,type,volume,endFreq){
- const osc=ctx.createOscillator(),env=ctx.createGain();osc.type=type;
- osc.frequency.setValueAtTime(freq,time);if(endFreq)osc.frequency.exponentialRampToValueAtTime(endFreq,time+length);
- env.gain.setValueAtTime(.0001,time);env.gain.exponentialRampToValueAtTime(volume,time+.005);env.gain.exponentialRampToValueAtTime(.0001,time+length);
- osc.connect(env);env.connect(master);osc.start(time);osc.stop(time+length+.012);
+// Original score played through the Web-SID / SIDcog DSP. The file fallback is
+// the same register score rendered by that engine for browsers without worklets.
+let context,master,scoreGain,analyser,node,loading,rendered,source;
+let requested=false,enabled=true,volume=.72,pausedAt=0,startedAt=0;
+let tableRequest;
+const asset = name => new URL('./sid/assets/'+name,import.meta.url);
+function getTable(){
+  tableRequest ??= fetch(asset('CombinedWaveforms.bin')).then(async response=>{
+    if(!response.ok)throw new Error('Waveform table unavailable');
+    return new Uint8Array(await response.arrayBuffer());
+  }).catch(error=>{tableRequest=null;throw error});
+  return tableRequest;
 }
-export function soundOn(on){enabled=on;if(master)master.gain.setTargetAtTime(on?.29:0,ctx.currentTime,.015)}
-export function unlock(){try{if(!ctx){ctx=new (window.AudioContext||window.webkitAudioContext)();master=ctx.createGain();master.gain.value=enabled?.29:0;master.connect(ctx.destination)}if(ctx.state==='suspended')ctx.resume().catch(()=>{})}catch{}}
-export function music(level){silence();if(!ctx)return;step=0;next=ctx.currentTime+.03;
- function tick(){while(next<ctx.currentTime+.12){const root=[110,98,82.41,98][Math.floor(step/16)%4];const beat=step%16;
- if(beat%4===0)tone(120,next,.12,'sine',.35,39);
- if(beat%2===0)tone(root/2,next,.14,'sawtooth',.12);
- tone(root*2*2**(melody[beat]/12),next,.07,'square',beat%2?.035:.065);
- if(beat%4===2)tone(6200,next,.035,'triangle',.06,1100);
- step++;next+=.128-level*.009;}}
- tick();clock=setInterval(tick,45);
+function applyGain(){
+  if(master)master.gain.setTargetAtTime(enabled?volume*.85:0,context.currentTime,.014);
 }
-export function silence(){clearInterval(clock)}
-export function crash(){silence();if(ctx)tone(142,ctx.currentTime,.25,'sawtooth',.19,30)}
+export function soundOn(value){enabled=Boolean(value);applyGain()}
+export function soundVolume(fraction){
+  const value=Number(fraction);
+  if(Number.isFinite(value))volume=Math.min(1,Math.max(0,value));
+  applyGain();
+}
+export {soundVolume as setVolume};
+export function readWaveform(target){
+  if(analyser&&enabled&&context.state==='running')analyser.getByteTimeDomainData(target);
+  else target.fill(128);
+}
+function syncTransport(){
+  if(node){node.port.postMessage(requested?'play':'pause');return}
+  if(!rendered)return;
+  if(requested&&!source){
+    source=context.createBufferSource();
+    source.buffer=rendered;source.loop=true;source.connect(scoreGain);
+    startedAt=context.currentTime;
+    source.start(0,pausedAt);
+    scoreGain.gain.setTargetAtTime(1,startedAt,.006);
+  }else if(!requested&&source){
+    const time=context.currentTime;
+    pausedAt=(pausedAt+time-startedAt)%rendered.duration;
+    scoreGain.gain.setTargetAtTime(0,time,.003);
+    const stopped=source;source=null;stopped.onended=()=>stopped.disconnect();
+    stopped.stop(time+.014);
+  }
+}
+async function prepare(){
+  if(context.audioWorklet){
+    try{
+      const [table]=await Promise.all([getTable(),context.audioWorklet.addModule(new URL('./sid/worklet.mjs',import.meta.url))]);
+      node=new AudioWorkletNode(context,'hexagon-sid-score',{
+        numberOfInputs:0,numberOfOutputs:1,outputChannelCount:[1],processorOptions:{table}
+      });
+      node.connect(scoreGain);
+      syncTransport();
+      return;
+    }catch{node=null}
+  }
+  const response=await fetch(asset('phase-angle.m4a'));
+  if(!response.ok)throw new Error('Rendered soundtrack unavailable');
+  rendered=await context.decodeAudioData(await response.arrayBuffer());
+  syncTransport();
+}
+export function unlock(){
+  try{
+    if(!context){
+      const Audio=window.AudioContext||window.webkitAudioContext;
+      if(!Audio)return;
+      context=new Audio({latencyHint:'interactive'});
+      master=context.createGain();scoreGain=context.createGain();analyser=context.createAnalyser();
+      analyser.fftSize=256;
+      master.gain.value=enabled?volume*.85:0;
+      scoreGain.connect(master);master.connect(analyser);analyser.connect(context.destination);
+    }
+    if(context.state!=='running')context.resume().catch(()=>{});
+    if(!node&&!rendered&&!loading)loading=prepare().catch(()=>{}).finally(()=>{loading=null});
+  }catch{}
+}
+// Calling music again after a collision or a difficulty change continues the bar.
+export function music(){unlock();requested=true;syncTransport()}
+export function silence(){requested=false;syncTransport()}
+export function crash(){
+  if(!context||!master||!enabled||!volume)return;
+  const t=context.currentTime;
+  scoreGain.gain.cancelScheduledValues(t);
+  scoreGain.gain.setTargetAtTime(.62,t,.009);
+  scoreGain.gain.setTargetAtTime(1,t+.09,.05);
+  const osc=context.createOscillator(),env=context.createGain();
+  osc.type='triangle';
+  osc.frequency.setValueAtTime(118,t);
+  osc.frequency.exponentialRampToValueAtTime(38,t+.13);
+  env.gain.setValueAtTime(.001,t);env.gain.linearRampToValueAtTime(.19,t+.006);
+  env.gain.exponentialRampToValueAtTime(.0001,t+.19);
+  osc.connect(env);env.connect(master);osc.onended=()=>{osc.disconnect();env.disconnect()};
+  osc.start(t);osc.stop(t+.2);
+}

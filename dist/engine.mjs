@@ -1,40 +1,149 @@
-export const TAU = Math.PI * 2, sector = TAU / 6;
-export const modes = [
-  {name:'HEXAGON',speed:.42,turn:.38,interval:1.23,hue:5},
-  {name:'HEXAGONER',speed:.55,turn:.67,interval:1.02,hue:283},
-  {name:'HEXAGONEST',speed:.69,turn:1.03,interval:.96,hue:196}
-];
+export const TAU = Math.PI * 2;
+export const sector = TAU / 6;
 export const wrap = angle => ((angle % TAU) + TAU) % TAU;
 export const playerR = .205;
-export function makeRun(level){
-  return {level,angle:-sector/2,rotation:-Math.PI/2,time:0,spawn:0,group:0,step:0,gap:0,sign:1,walls:[],alive:true};
-}
-// Radial distances are measured on the hexagon's circumradius.
-export function advance(run,dt,direction,random=Math.random){
-  const m=modes[run.level];
-  run.time+=dt;
-  run.angle=wrap(run.angle+direction*(5.3+run.level*.45)*dt);
-  run.rotation+=dt*m.turn*(Math.floor(run.time/16)%2===0?1:-1);
-  const pace=1+Math.min(run.time/140,.42);
-  run.spawn-=dt;
-  if(run.spawn<=0){
-    if(run.step===0){ run.group=Math.floor(random()*4);run.sign=random()<.5?-1:1; }
-    let jump=run.group===1?(run.step%2===0?1:-1):run.group===2?2:1;
-    run.gap=(run.gap+run.sign*jump+6)%6;
-    const open=[run.gap];
-    if(run.group===0 || run.step===0) open.push((run.gap+1)%6);
-    if(run.group===3) open.push((run.gap+3)%6);
-    run.walls.push({r:1.56,width:run.group===2?.105:.073,open});
-    run.step=(run.step+1)%4;run.spawn+=m.interval/pace;
+
+export const modes = [
+  {
+    id: 'practice', name: 'PRACTICE', rank: 1, legacyIndex: null, hue: 155,
+    description: 'Three open lanes. Constant speed.',
+    speed: .26, turn: .10, interval: 1.90, steering: 4.35, ramp: 0
+  },
+  {
+    id: 'easy', name: 'EASY', rank: 2, legacyIndex: null, hue: 14,
+    description: 'Wide gaps and slow rotation.',
+    speed: .33, turn: .20, interval: 1.56, steering: 4.65, ramp: .15
+  },
+  {
+    id: 'hexagon', name: 'HEXAGON', rank: 3, legacyIndex: 0, hue: 5,
+    description: 'Narrow gaps and reversing rotation.',
+    speed: .42, turn: .38, interval: 1.23, steering: 5.3, ramp: .42
+  },
+  {
+    id: 'hexagoner', name: 'HEXAGONER', rank: 4, legacyIndex: 1, hue: 283,
+    description: 'Faster walls and tighter turns.',
+    speed: .55, turn: .67, interval: 1.02, steering: 5.75, ramp: .42
+  },
+  {
+    id: 'hexagonest', name: 'HEXAGONEST', rank: 5, legacyIndex: 2, hue: 196,
+    description: 'Fastest walls and rotation.',
+    speed: .69, turn: 1.03, interval: .96, steering: 6.2, ramp: .42
   }
-  // Check the nose and both rear corners of the rendered triangle.
-  for(const wall of run.walls){
-    wall.r-=m.speed*pace*dt;
-    for(const [offset,rad] of [[0,playerR+.032],[-.077,playerR-.022],[.077,playerR-.022],[0,playerR]]){
-      const angle=wrap(run.angle+offset), lane=Math.min(5,Math.floor(angle/sector));
-      const edgeRadius=rad*Math.cos(angle-(lane+.5)*sector)/Math.cos(sector/2);
-      if(!wall.open.includes(lane)&&edgeRadius>=wall.r&&edgeRadius<=wall.r+wall.width)run.alive=false;
+];
+
+export function makeRun(level) {
+  return {
+    level, angle: wrap(-sector / 2), rotation: -Math.PI / 2,
+    time: 0, spawn: 0, group: 0, step: 0, gap: 5, sign: 1,
+    spawned: 0, cleared: 0, walls: [], alive: true
+  };
+}
+
+const lane = n => (n + 6) % 6;
+function spawnWall(run, random) {
+  const mode = modes[run.level];
+  const practice = mode.id === 'practice';
+  const easy = mode.id === 'easy';
+  if (run.step === 0) {
+    run.group = Math.floor(random() * 4);
+    run.sign = random() < .5 ? -1 : 1;
+  }
+
+  // Beginner gates move by at most one lane. The first gate surrounds the cursor.
+  if (run.spawned > 0 || (!practice && !easy)) {
+    let shift = 1;
+    if (!practice && run.group === 1 && run.step % 2 === 1) shift = -1;
+    if (!practice && !easy && run.group === 2) shift = 2;
+    run.gap = lane(run.gap + run.sign * shift);
+  }
+  const open = [run.gap];
+  if (practice || easy || run.group === 0 || run.step === 0) open.push(lane(run.gap + 1));
+  if (practice || (easy && run.step === 0)) open.push(lane(run.gap - 1));
+  if (!practice && !easy && run.group === 3) open.push(lane(run.gap + 3));
+  const width = !practice && !easy && run.group === 2 ? .105 : .073;
+  run.walls.push({r: 1.56, width, open, passed: false});
+  run.step = (run.step + 1) % 4;
+  run.spawned++;
+}
+
+const toPoint = (angle, radius) => ({x: Math.cos(angle) * radius, y: Math.sin(angle) * radius});
+const corners = Array.from({length: 6}, (_, n) => toPoint(n * sector, 1));
+const scale = (point, amount) => ({x: point.x * amount, y: point.y * amount});
+const noseRadius = playerR + .032;
+const rearRadius = playerR - .022;
+const minPlayerRadius = rearRadius * Math.cos(.077);
+const apothem = Math.cos(sector / 2);
+
+// Separating-axis test for the visible triangle and one solid trapezoid.
+// Both polygons are in arena coordinates, so screen rotation cannot affect a hit.
+function overlaps(a, b) {
+  for (const polygon of [a, b]) {
+    for (let i = 0; i < polygon.length; i++) {
+      const p = polygon[i], q = polygon[(i + 1) % polygon.length];
+      const nx = p.y - q.y, ny = q.x - p.x;
+      let amin = Infinity, amax = -Infinity, bmin = Infinity, bmax = -Infinity;
+      for (const v of a) {
+        const projection = v.x * nx + v.y * ny;
+        amin = Math.min(amin, projection);
+        amax = Math.max(amax, projection);
+      }
+      for (const v of b) {
+        const projection = v.x * nx + v.y * ny;
+        bmin = Math.min(bmin, projection);
+        bmax = Math.max(bmax, projection);
+      }
+      if (amax < bmin || bmax < amin) return false;
     }
   }
-  run.walls=run.walls.filter(w=>w.r+w.width>.11);
+  return true;
+}
+
+function hitsWall(wall, angle) {
+  if (wall.r * apothem > noseRadius || wall.r + wall.width < minPlayerRadius) return false;
+  const ship = [toPoint(angle, noseRadius), toPoint(angle - .077, rearRadius), toPoint(angle + .077, rearRadius)];
+  // Only sectors spanned by the ship can intersect it, including across angle zero.
+  const first = Math.floor((angle - .077) / sector), last = Math.floor((angle + .077) / sector);
+  for (let n = first; n <= last; n++) {
+    const i = lane(n);
+    if (wall.open.includes(i)) continue;
+    const a = corners[i], b = corners[lane(i + 1)], outer = wall.r + wall.width;
+    if (overlaps(ship, [scale(a, wall.r), scale(b, wall.r), scale(b, outer), scale(a, outer)])) return true;
+  }
+  return false;
+}
+
+export function advance(run, dt, direction, random = Math.random) {
+  if (!run.alive) return;
+  const mode = modes[run.level];
+  run.time += dt;
+  run.angle = wrap(run.angle + direction * mode.steering * dt);
+  const phase = run.time % 16;
+  let turnFactor = 1;
+  if (mode.legacyIndex !== null && run.time > 16) {
+    // Ease through a reversal over one second.
+    const sign = Math.floor(run.time / 16) % 2 === 0 ? 1 : -1;
+    const t = Math.min(phase, 1);
+    turnFactor = sign * (2 * t * t * (3 - 2 * t) - 1);
+  }
+  run.rotation += dt * mode.turn * turnFactor;
+
+  const pace = 1 + Math.min(run.time / 140, mode.ramp);
+  run.spawn -= dt;
+  if (run.spawn <= 0) {
+    spawnWall(run, random);
+    run.spawn += mode.interval / pace;
+  }
+
+  for (const wall of run.walls) {
+    wall.r -= mode.speed * pace * dt;
+    if (hitsWall(wall, run.angle)) {
+      run.alive = false;
+      return;
+    }
+    if (!wall.passed && wall.r + wall.width < minPlayerRadius) {
+      wall.passed = true;
+      run.cleared++;
+    }
+  }
+  run.walls = run.walls.filter(w => w.r + w.width > .11);
 }
