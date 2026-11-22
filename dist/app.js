@@ -1,3 +1,4 @@
+import {acidColor,drawAcidBackdrop} from './acid.mjs';
 import {sector,modes,makeRun,advance,playerR} from './engine.mjs';
 import {soundOn,soundVolume,unlock,music,silence,crash,readWaveform} from './audio.mjs';
 
@@ -18,7 +19,27 @@ if (!Number.isFinite(volume)) volume=65;
 let playingMusic=false, musicEnabled=true, backgroundMusic=false;
 let state='menu',run,last=0,time=0,w=0,h=0,ratio=1,acc=0,trail=[];
 const keys=new Set(), pointers=new Map();
-const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const motionPreference=matchMedia('(prefers-reduced-motion: reduce)');
+let reduced=motionPreference.matches;
+motionPreference.addEventListener('change', e=>{reduced=e.matches;trail=[];});
+const requestedVisual=new URLSearchParams(location.search).get('visual');
+let acid=requestedVisual==='acid'||(requestedVisual!=='classic'&&store.get('visual','classic')==='acid');
+function applyVisual(){
+  $('.shell').classList.toggle('acid',acid);
+  $('#acidToggle').setAttribute('aria-pressed',String(acid));
+}
+function toggleVisual(){
+  acid=!acid;
+  applyVisual();
+  store.set('visual',acid?'acid':'classic');
+  const url=new URL(location.href);
+  if(url.searchParams.has('visual')){
+    url.searchParams.set('visual',acid?'acid':'classic');
+    history.replaceState(history.state,'',url);
+  }
+}
+$('#acidToggle').onclick=toggleVisual;
+applyVisual();
 const waveform=new Uint8Array(128), scope=$('#scope'), trace=scope.getContext('2d');
 function best() {
   const m=modes[level];
@@ -130,7 +151,8 @@ addEventListener('keydown',e=>{
   const k=e.code;
   if(k==='Escape'&&!e.repeat){
     if(state==='play')pause();else if(state==='paused')resume();else if(state==='over')toMenu();
-  }else if(k==='KeyM'&&!e.repeat)$('#sound').click();
+  }else if(k==='KeyV'&&!e.repeat)toggleVisual();
+  else if(k==='KeyM'&&!e.repeat)$('#sound').click();
   else if(leftKeys.includes(k)||rightKeys.includes(k)){
     e.preventDefault();
     if(state==='menu'&&!e.repeat)changeLevel(leftKeys.includes(k)?-1:1);
@@ -168,56 +190,97 @@ function ring(r,width,start,n,rotation,color){let pts=[];for(let i=0;i<=n;i++)pt
 function core(r,rot,hue,menu){poly(Array.from({length:6},(_,i)=>point(r,rot+i*sector)),menu?'#ff6148':'#ffeede');poly(Array.from({length:6},(_,i)=>point(r*.84,rot+i*sector)),'#1c1714');if(menu){poly(Array.from({length:6},(_,i)=>point(r*.65,rot+i*sector)),'hsl('+hue+' 44% 24%)');poly(Array.from({length:6},(_,i)=>point(r*.54,rot+i*sector)),'#251a16')}}
 const backColors=[9,14,10,16,11,14];
 function rays(radius,rot,hue){for(let n=0;n<6;n++)poly([[0,0],point(radius,rot+n*sector),point(radius,rot+(n+1)*sector)],'hsl('+hue+' 47% '+backColors[n]+'%)')}
+function prismCore(radius,rotation,clock){
+  // Concentric petals sit inside the hub, clear of the player's collision path.
+  const shape=(r,angle,fill)=>poly(Array.from({length:6},(_,i)=>point(r,angle+i*sector)),fill);
+  shape(radius,rotation,'#defeff');
+  shape(radius*.94,rotation,'#21123e');
+  for(let layer=0;layer<4;layer++){
+    const r=radius*(.81-layer*.17);
+    const angle=rotation+layer*.24+(reduced?0:.17*Math.sin(clock*.8+layer*.8));
+    ring(r,radius*.032,0,6,angle,acidColor(clock,layer,layer*.32,70,reduced));
+  }
+  shape(radius*.12,rotation,'#f4ffff');
+}
 function hero(){
  const mobile=w<640&&h>w*.85, cx=mobile?w*.69:w*.745, cy=mobile?h*.241:h*.515, scale=mobile?Math.min(w*.52,h*.32):Math.min(w*.273,h*.50);
  const rot=-.23+Math.sin(time*.16)*.065;
  const hue=modes[level].hue,col=(s,l)=>'hsl('+hue+' '+s+'% '+l+'%)';
- ctx.save();ctx.translate(cx,cy);rays(Math.max(w,h)*3,rot,hue);
- // Fine guide rings and sector seams behind the attract-mode obstacles.
- for(let i=1;i<17;i++)ring(scale*i*.17,1,0,6,rot,col(38,17));
+ if(acid)drawAcidBackdrop(ctx,{w,h,cx,cy,scale,rot,time,reduced,menu:true});
+ ctx.save();ctx.translate(cx,cy);
+ if(!acid){
+   rays(Math.max(w,h)*3,rot,hue);
+   for(let i=1;i<17;i++)ring(scale*i*.17,1,0,6,rot,col(38,17));
+ }
  const bands=[[.28,.105,0,5],[.54,.135,2,4],[.85,.16,4,5],[1.20,.155,1,4],[1.58,.22,4,4],[2.05,.18,0,5]];
- bands.forEach(([r,th,from,len],i)=>{const R=r*scale,T=th*scale;ctx.save();ctx.translate(0,Math.max(4,scale*.027));ring(R,T,from,len,rot,col(73,24));ctx.restore();
- for(let j=0;j<len;j++){const l=[53,58,49,43,55,48][(from+j+6)%6]-(i>3?7:0);ring(R,T,from+j,1,rot,col(94,l))}
- ring(R+T-1.2,1.2,from,len,rot,col(92,65));
+ bands.forEach(([r,th,from,len],i)=>{
+   const R=r*scale,T=th*scale;
+   const angle=acid?rot+.14*i+(reduced?0:.19*Math.sin(time*.34+i*.8)):rot;
+   ctx.save();ctx.translate(0,Math.max(4,scale*.027));
+   ring(R,T,from,len,angle,acid?'#2d1549':col(73,24));ctx.restore();
+   for(let j=0;j<len;j++){
+     const side=from+j;
+     const l=[53,58,49,43,55,48][side%6]-(i>3?7:0);
+     if(acid){
+       const gradient=ctx.createLinearGradient(...point(R,angle+side*sector),...point(R+T,angle+(side+1)*sector));
+       gradient.addColorStop(0,acidColor(time,side,r,50,reduced));
+       gradient.addColorStop(1,acidColor(time,side+1,r,50,reduced));
+       ring(R,T,side,1,angle,gradient);
+       ring(R+T*.23,Math.max(1,T*.06),side,1,angle,'#14092d85');
+     }else ring(R,T,side,1,angle,col(94,l));
+   }
+   ring(R+T-1.2,1.2,from,len,angle,acid?'#e1e3ff':col(92,65));
  });
- core(scale*.168,rot,hue,true);
- const a=-1.34+Math.sin(time*.45)*.07;poly([point(scale*.267,a),point(scale*.193,a-.148),point(scale*.193,a+.148)],'#d5ff72');
- // Sparse fixed pixel fragments soften the otherwise exact geometry.
- for(let i=0;i<53;i++){const x=((i*7919)%1021)/1021*w-cx,y=((i*479)%1013)/1013*h-cy;ctx.fillStyle=i%4===0?'#edc1a777':'#db705566';ctx.fillRect(x,y,i%4===0?3:2,i%7===0?4:2)}
+ if(acid)prismCore(scale*.168,rot,time);else core(scale*.168,rot,hue,true);
+ const a=-1.34+Math.sin(time*.45)*.07;poly([point(scale*.267,a),point(scale*.193,a-.148),point(scale*.193,a+.148)],acid?'#ffffff':'#d5ff72');
+ if(!acid)for(let i=0;i<53;i++){const x=((i*7919)%1021)/1021*w-cx,y=((i*479)%1013)/1013*h-cy;ctx.fillStyle=i%4===0?'#edc1a777':'#db705566';ctx.fillRect(x,y,i%4===0?3:2,i%7===0?4:2)}
  ctx.restore();
 }
 function arena() {
-  const m=modes[level],s=Math.min(w,h)*.48,rot=run.rotation;
-  const hue=m.hue+(reduced?0:9*Math.sin(run.time*.32));
+  const m=modes[level],s=Math.min(w,h)*.48,rot=run.rotation,clock=run.time;
+  const hue=m.hue+(reduced?0:9*Math.sin(clock*.32));
   const ink=(sat,l)=>'hsl('+hue+' '+sat+'% '+l+'%)';
-  ctx.save();ctx.translate(w/2,h/2);rays(Math.max(w,h)*2,rot,hue);
-  for(let j=0;j<10;j++)ring(s*(.33+j*.19),1,0,6,rot,ink(38,19));
+  if(acid)drawAcidBackdrop(ctx,{w,h,cx:w/2,cy:h/2,scale:s,rot,time:clock,reduced,menu:false});
+  ctx.save();ctx.translate(w/2,h/2);
+  if(!acid){
+    rays(Math.max(w,h)*2,rot,hue);
+    for(let j=0;j<10;j++)ring(s*(.33+j*.19),1,0,6,rot,ink(38,19));
+  }
   for(const wall of run.walls){
     const r=Math.max(0,wall.r)*s,thickness=wall.width*s;
     for(let i=0;i<6;i++){
       if(wall.open.includes(i))continue;
-      ring(r,thickness,i,1,rot,ink(87,[49,55,52,57,50,53][i]));
-      ring(r,Math.min(2,thickness),i,1,rot,ink(96,73));
+      const color=acid?acidColor(clock,i,wall.r,57,reduced):ink(87,[49,55,52,57,50,53][i]);
+      ring(r,thickness,i,1,rot,color);
+      ring(r,Math.min(2,thickness),i,1,rot,acid?'#fffcff':ink(96,73));
+      if(acid)ring(r+thickness-1.4,1.4,i,1,rot,'#19102f');
     }
   }
   const guide=m.id==='practice'&&run.walls.find(wall=>!wall.passed);
   if(guide){
-    ctx.strokeStyle='#c8ff7877';ctx.lineWidth=2;
+    ctx.strokeStyle=acid?'#edffb5ba':'#c8ff7877';ctx.lineWidth=2;
     for(const i of guide.open){
       ctx.beginPath();ctx.arc(0,0,playerR*s,rot+i*sector+.014,rot+(i+1)*sector-.014);ctx.stroke();
     }
   }
-  core(s*(.126+(reduced?0:.003*Math.cos(run.time*7))),rot,hue,false);
+  const coreSize=s*(.126+(reduced?0:.003*Math.cos(clock*7)));
+  if(acid)prismCore(coreSize,rot,clock);else core(coreSize,rot,hue,false);
   const a=rot+run.angle;
   if(!reduced && trail.length>1){
-    ctx.lineWidth=Math.max(2,s*.012);ctx.lineCap='round';
+    ctx.lineWidth=Math.max(2,s*(acid?.017:.012));ctx.lineCap='round';
     for(let i=1;i<trail.length;i++){
       const p=point(playerR*s,rot+trail[i-1]),q=point(playerR*s,rot+trail[i]);
-      ctx.strokeStyle='rgba(211,255,124,'+(.4*i/trail.length)+')';
+      if(acid){
+        ctx.globalAlpha=.8*i/trail.length;
+        ctx.strokeStyle=acidColor(clock,5*i/trail.length,.2,71,false);
+      }else ctx.strokeStyle='rgba(211,255,124,'+(.4*i/trail.length)+')';
       ctx.beginPath();ctx.moveTo(...p);ctx.lineTo(...q);ctx.stroke();
     }
+    ctx.globalAlpha=1;
   }
-  poly([point(s*(playerR+.032),a),point(s*(playerR-.022),a-.077),point(s*(playerR-.022),a+.077)],'#e0ff89');
+  const ship=[point(s*(playerR+.032),a),point(s*(playerR-.022),a-.077),point(s*(playerR-.022),a+.077)];
+  if(acid){ctx.lineJoin='round';ctx.strokeStyle='#210a36';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(...ship[0]);ctx.lineTo(...ship[1]);ctx.lineTo(...ship[2]);ctx.closePath();ctx.stroke();}
+  poly(ship,acid?'#ffffff':'#e0ff89');
   ctx.restore();
 }
 function drawScope(){
@@ -241,7 +304,8 @@ function frame(ts){
     const direction=Number(rightKeys.some(k=>keys.has(k))||touch.includes(1))-Number(leftKeys.some(k=>keys.has(k))||touch.includes(-1));
     acc+=dt;
     while(acc>=1/120&&run.alive){advance(run,1/120,direction);acc-=1/120;}
-    trail.push(run.angle);if(trail.length>6)trail.shift();
+    trail.push(run.angle);const trailLength=acid?14:6;
+    if(trail.length>trailLength)trail.splice(0,trail.length-trailLength);
     $('#timer').textContent=run.time.toFixed(2);
     if(!run.alive)gameOver();
   }
