@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#111211"><title>Super Hexagon | Hex Arcade</title><link rel="stylesheet" href="style.css"></head>
+<body>
+<svg class="symbols" xmlns="http://www.w3.org/2000/svg"><defs>
+<symbol id="hex" viewBox="0 0 32 32"><path fill="currentColor" fill-rule="evenodd" d="M8 2h16l8 14-8 14H8L0 16zm3 5-5 9 5 9h10l5-9-5-9zm3 4h4l3 5-3 5h-4l-3-5z"/></symbol>
+<symbol id="vol" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3zm13-1q4 4 0 8m3-11q7 7 0 14"/></symbol>
+<symbol id="muted" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3zm13 0 6 6m0-6-6 6"/></symbol>
+<symbol id="expand" viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5"/></symbol>
+<symbol id="cup" viewBox="0 0 24 24"><path d="M7 4h10v6a5 5 0 0 1-10 0zm0 2H3v2q0 5 5 5m9-7h4v2q0 5-5 5m-4 2v4m-5 1h10"/></symbol>
+<symbol id="play" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M6 3h3v3h4v3h4v2h4v2h-4v2h-4v3H9v3H6z"/></symbol>
+</defs></svg>
+<main class="shell">
+<header><div class="brand"><svg><use href="#hex"/></svg> HEX ARCADE</div><div class="tools"><button id="sound" aria-label="Mute sound" title="Toggle sound (M)"><svg><use href="#vol"/></svg><span>SOUND ON</span></button><button id="full" aria-label="Enter fullscreen" title="Fullscreen"><svg><use href="#expand"/></svg></button></div></header>
+<section class="screen" id="screen" aria-label="Super Hexagon game">
+<canvas id="game" aria-label="Rotating hexagonal arena"></canvas><div class="shade"></div><div class="scan"></div><i class="corner tl"></i><i class="corner tr"></i><i class="corner bl"></i><i class="corner br"></i>
+<div class="hud"><span class="state"><i></i><span id="status">READY</span></span><div class="record"><svg><use href="#cup"/></svg><span>BEST</span><strong id="best">0.00</strong><small>s</small></div></div>
+<div class="menu" id="menu"><h1><span>SUPER</span><b>HEXAGON</b></h1><p id="intro">Rotate through the gaps.<br> Survive as long as you can.</p><div class="selection"><small>DIFFICULTY</small><div class="select"><button id="prev" aria-label="Previous difficulty">‹</button><strong id="level" aria-live="polite">HEXAGON</strong><span class="bars" aria-hidden="true"><i></i><i></i><i></i></span><button id="next" aria-label="Next difficulty">›</button></div></div><button class="primary" id="start"><svg><use href="#play"/></svg><span>START GAME</span><kbd>SPACE</kbd></button></div>
+<div class="live" hidden><button id="pause" aria-label="Pause game">Ⅱ</button><strong id="timer">0.00</strong><small>SECONDS</small></div>
+<div class="result" hidden><h2 id="resultTitle"></h2><p id="resultText"></p><button class="primary" id="again"></button><button class="secondary" id="back">MODE SELECT</button></div>
+<div class="touchHint" hidden>HOLD LEFT OR RIGHT TO ROTATE</div>
+</section>
+<section class="controls" aria-label="Game controls"><div class="controlHead"><span class="dpad" aria-hidden="true">✚</span> CONTROLS</div><div class="keys"><span><kbd>←</kbd> <kbd>→</kbd> <em>or</em> <kbd>A</kbd> <kbd>D</kbd> Rotate</span><span><kbd>SPACE</kbd> Start / Retry</span><span><kbd>ESC</kbd> Pause</span></div><div class="mobilekeys">Hold either side of the arena to rotate.</div><div class="vents" aria-hidden="true"></div></section>
+<footer><span>Original game by <a href="https://superhexagon.com/" target="_blank" rel="noopener">Terry Cavanagh</a></span><span><i></i> LOCAL HIGH SCORES</span></footer>
+</main><script type="module" src="app.js"></script></body></html>
