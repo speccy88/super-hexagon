@@ -1,98 +1,129 @@
-// Web-SID register dumps, rendered offline with reSIDfp at the PAL clock.
-// Each 32-second clip shares two seconds with the following clip.
-export const trackTitles=['Comic Bakery','Commando','Auf Wiedersehen Monty','Cybernoid II','Monty on the Run','International Karate','Last Ninja 2','Delta','Cybernoid','Last Ninja 3']
-const count=trackTitles.length, stride=30, overlap=2
-const song=document.querySelector('#song'), cache=new Map(), voices=new Map()
+import {titles,seconds,shuffle,track,overlap} from './sid/playlist.mjs'
+export {titles as trackTitles}
+const song=document.querySelector('#song'),cache=new Map(),voices=new Map()
 let context,master,scoreGain,analyser,enabled=true,volume=.72,requested=false,playing=false
-let origin=0,position=0,serial=0,waiting=false
-const mod=n=>((n%count)+count)%count
+let position=0,origin=0,queue=shuffle(),previous,current=track(queue.shift(),0,false)
+let next=track(queue.shift(),current.end-overlap)
 const now=()=>playing?context.currentTime-origin:position
-const curve=Float32Array.from({length:129},(_,i)=>Math.sin(i*Math.PI/256))
-const out=curve.slice().reverse()
-function label(i){
- const name=trackTitles[mod(i)]
- if(song.textContent!=='♫ '+name+'  ⏭︎')song.textContent='♫ '+name+'  ⏭︎'
+function advance(manual){
+ previous=manual?null:current
+ current=manual?track(next.id,0,false):next
+ if(!queue.length)queue=shuffle(current.id)
+ next=track(queue.shift(),current.end-overlap)
 }
-async function decode(i){
- for(const ext of ['flac','m4a']){
-  try{
-   const r=await fetch(new URL('./sid/mix/'+i+'.'+ext,import.meta.url),{signal:AbortSignal.timeout(15000)})
-   if(!r.ok)continue
-   const audio=await context.decodeAudioData(await r.arrayBuffer())
-   if(audio.duration>=31.99)return audio
-  }catch{}
+function clock(t){return Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0')}
+function label(t){
+ const text='♫ '+titles[current.id]+'　'+clock(Math.max(0,t-current.start))+' / '+clock(seconds[current.id])+'  ⏭︎'
+ if(song.textContent!==text)song.textContent=text
+}
+label(0)
+let worker,compat=false
+const jobs=new Map()
+function synthesize(chunk){
+ if(!worker){
+  worker=new Worker(new URL('./sid/compat.mjs',import.meta.url),{type:'module'})
+  worker.onmessage=({data})=>{
+   const job=jobs.get(data.key)
+   if(!job)return
+   jobs.delete(data.key)
+   if(!data.samples)return job.reject(Error('SID'))
+   const b=context.createBuffer(1,data.samples.length,context.sampleRate)
+   b.copyToChannel(data.samples,0);job.resolve(b)
+  }
+  worker.onerror=()=>{for(const job of jobs.values())job.reject(Error('SID'));jobs.clear();worker.terminate();worker=null}
  }
- throw Error('Audio indisponible')
+ const {key,id,at,start,until}=chunk,rate=context.sampleRate
+ if(!jobs.has(key)){
+  const job={}
+  job.promise=new Promise((resolve,reject)=>Object.assign(job,{resolve,reject}))
+  jobs.set(key,job)
+  worker.postMessage({key,id,rate,start:Math.round((at-start)*rate),length:Math.round((until-at)*rate)})
+ }
+ return jobs.get(key).promise
 }
-function load(i){
- const k=mod(i)
- if(!cache.has(k))cache.set(k,decode(k).catch(e=>{cache.delete(k);throw e}))
- return cache.get(k)
+function load(chunk){
+ const key=chunk.key
+ if(cache.has(key))return
+ const ctrl=new AbortController(),entry={ctrl}
+ cache.set(key,entry)
+ const timeout=setTimeout(()=>ctrl.abort(),25000)
+ const request=compat?synthesize(chunk):fetch(new URL('./sid/full/'+key+'.ogg',import.meta.url),{signal:ctrl.signal})
+ .then(r=>{if(!r.ok)throw Error(r.status);return r.arrayBuffer()})
+ .then(data=>context.decodeAudioData(data))
+ .then(buffer=>{
+  if(Math.abs(buffer.duration-(chunk.until-chunk.at))>.002)throw Error('Durée incorrecte')
+  return buffer
+ }).catch(e=>{if(ctrl.signal.aborted)throw e;compat=true;return synthesize(chunk)})
+ request.then(buffer=>{
+  entry.buffer=buffer
+  if(cache.get(key)===entry)pump()
+ }).catch(()=>{entry.failed=true}).finally(()=>clearTimeout(timeout))
 }
-function schedule(i,buffer,first){
- if(voices.has(i))return
- const start=origin+i*stride,t=Math.max(start,context.currentTime),offset=t-start
- if(offset>=32)return
+function envelope(chunk,t){
+ const left=chunk.end-t,elapsed=t-chunk.start
+ if(left<overlap)return Math.sin(Math.max(0,left)*Math.PI/(2*overlap))
+ if(chunk.fadeIn&&elapsed<overlap)return Math.sin(Math.max(0,elapsed)*Math.PI/(2*overlap))
+ return 1
+}
+function schedule(chunk,buffer){
+ const start=Math.max(chunk.at,context.currentTime-origin),length=chunk.until-start
+ if(length<.0001)return
  const player=context.createBufferSource(),fade=context.createGain(),gate=context.createGain()
  player.buffer=buffer;player.connect(fade);fade.connect(gate);gate.connect(scoreGain)
- const g=fade.gain
- if(!first&&offset<overlap){
-  const part=curve.slice(Math.min(127,Math.floor(offset/overlap*128)))
-  g.setValueCurveAtTime(part,t,overlap-offset)
+ const gain=fade.gain
+ gain.setValueAtTime(envelope(chunk,start),origin+start)
+ // Contiguous audio within each song. Automate gain only at song boundaries.
+ for(const edge of [chunk.fadeIn?chunk.start:-Infinity,chunk.end-overlap]){
+  const a=Math.max(edge,start),b=Math.min(edge+overlap,chunk.until)
+  if(b<=a)continue
+  gain.setValueAtTime(envelope(chunk,a),origin+a)
+  for(let j=1;j<=64;j++){
+   const t=a+(b-a)*j/64
+   gain.linearRampToValueAtTime(envelope(chunk,t),origin+t)
+  }
  }
- if(offset<=stride)g.setValueCurveAtTime(out,start+stride,overlap)
- else {g.setValueAtTime(Math.cos((offset-stride)*Math.PI/4),t);g.linearRampToValueAtTime(0,start+32)}
- if(first){gate.gain.setValueAtTime(0,t);gate.gain.linearRampToValueAtTime(1,t+.018)}
- voices.set(i,{player,gate})
- player.onended=()=>{if(voices.get(i)?.player===player)voices.delete(i);player.disconnect();fade.disconnect();gate.disconnect()}
- player.start(t,offset,32-offset)
+ if(start===position){gate.gain.setValueAtTime(0,origin+start);gate.gain.linearRampToValueAtTime(1,origin+start+.012)}
+ voices.set(chunk.key,{player,gate})
+ player.onended=()=>{if(voices.get(chunk.key)?.player===player)voices.delete(chunk.key);player.disconnect();fade.disconnect();gate.disconnect()}
+ player.start(origin+start,start-chunk.at,length)
 }
 function stop(){
- position=now();playing=false;serial++;waiting=false
+ if(playing)position=Math.max(position,now())
+ playing=false
  for(const {player,gate} of voices.values()){
   const t=context.currentTime
-  gate.gain.cancelScheduledValues(t);gate.gain.setTargetAtTime(0,t,.006);player.stop(t+.04)
+  gate.gain.cancelScheduledValues(t);gate.gain.setTargetAtTime(0,t,.004);player.stop(t+.024)
  }
  voices.clear()
 }
-async function pump(){
- if(!requested||!context||waiting)return
- const token=serial,i=Math.floor(now()/stride)
- label(i)
- for(const k of cache.keys())if(![mod(i-1),mod(i),mod(i+1)].includes(k))cache.delete(k)
- waiting=true
- try{
-  if(!playing){
-   const first=await load(i)
-   if(token!==serial)return
-   origin=context.currentTime-position;playing=true
-   if(i>0&&position-i*stride<overlap&&cache.has(mod(i-1))){
-    const prev=await load(i-1)
-    if(token!==serial)return
-    schedule(i-1,prev,true);schedule(i,first,false)
-   }else schedule(i,first,true)
+function pump(){
+ if(!requested||!context)return
+ let t=Math.max(position,now())
+ if(t>=next.start)advance(false)
+ if(previous&&t>=previous.end)previous=null
+ const near=[previous,current,next].filter(Boolean).flatMap(s=>s.chunks).filter(c=>c.until>t&&c.at<=t+14)
+ for(const [key,entry] of cache)if(!near.some(c=>c.key===key)){entry.ctrl.abort();cache.delete(key)}
+ for(const chunk of near)load(chunk)
+ label(t)
+ const missing=near.find(c=>c.at<=t&&!cache.get(c.key)?.buffer)
+ if(missing){
+  if(playing){stop();position=missing.at}
+  const item=cache.get(missing.key)
+  if(item.failed){
+   song.textContent='Nouvel essai…  ⏭︎'
+   if(!item.retry)item.retry=setTimeout(()=>{if(cache.get(missing.key)===item)cache.delete(missing.key)},2000)
   }
-  for(const n of [i,i+1]){
-   if(voices.has(n))continue
-   const buf=await load(n)
-   if(token!==serial)return
-   schedule(n,buf,false)
-  }
- }catch{
-  if(token!==serial)return
-  if(!playing||!voices.size){
-   stop();position=(i+1)*stride
-   song.textContent='Nouvel essai…'
-   waiting=true
-   const next=serial
-   setTimeout(()=>{if(serial===next)waiting=false},1500)
-  }
- }finally{if(token===serial)waiting=false}
+  return
+ }
+ if(!playing){origin=context.currentTime+.04-position;playing=true}
+ for(const chunk of near){
+  const buffer=cache.get(chunk.key)?.buffer
+  if(buffer&&!voices.has(chunk.key))schedule(chunk,buffer)
+ }
 }
-setInterval(pump,350)
+setInterval(pump,160)
 export function nextTrack(){
- const i=Math.floor(now()/stride)+1
- stop();position=i*stride;cache.delete(mod(i-1));label(i);music()
+ stop();advance(true);position=0;label(0);music()
 }
 export function soundOn(v){
  enabled=!!v
