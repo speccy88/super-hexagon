@@ -1,5 +1,5 @@
 import {mission,makeRun,modes,advance,sector,playerR} from './engine.mjs'
-import {soundOn,unlock,music,silence,crash,defenseCue as note,setAcidMusic as track} from './audio.mjs'
+import {soundOn,unlock,music,silence,crash,defenseCue as note} from './audio.mjs'
 import {draw} from './scene.mjs'
 const $=q=>document.querySelector(q),tabs=[...document.querySelectorAll('nav button')]
 const get=k=>{try{return +localStorage.getItem('hexarcade.'+k)||0}catch{return 0}}
@@ -7,12 +7,20 @@ const save=(k,v)=>{try{localStorage.setItem('hexarcade.'+k,v)}catch{}}
 const names=['Initiation','Spirale','Zigzag','Bifurcation','Inversion','Convergence']
 const tips=['Traverse les ouvertures. Quatre diamants chargent un bouclier.','Suis la spirale et anticipe son changement de sens.','Alterne gauche et droite. Repère les doubles déplacements.','Choisis entre le passage le plus proche et celui du diamant.','Anticipe les inversions de rotation et les sauts de deux secteurs.','Combine les motifs précédents à pleine vitesse.']
 const levels=['Entraînement','Facile','Normal','Difficile','Extrême']
-let mode=0,stage=Math.min(5,get('chapter')),level=1,state='menu',run,key,stamp,muted=get('muted2'),last=0,acc=0,clock=0
+let mode=0,stage=Math.min(5,get('chapter')),level=1,state='menu',run,key,stamp,started=false,muted=get('muted2'),last=0,acc=0,clock=0
 const keys=new Set(),touch=new Map(),coarse=matchMedia('(pointer:coarse)').matches
 if(coarse)$('#guide').textContent='Maintiens le côté gauche ou droit'
-function audio(){soundOn(!muted);$('#sound').textContent=muted?'Son coupé':'Son actif';save('muted2',muted)}
+function theme(){
+ if(!started)return
+ if(muted||state==='pause'||document.hidden)silence()
+ else music()
+}
+function activate(){started=true;theme()}
+addEventListener('pointerdown',e=>{if(!e.target.closest('#sound'))activate()},{once:true})
+addEventListener('keydown',activate,{once:true})
+function audio(){soundOn(!muted);$('#sound').textContent=muted?'Son coupé':'Son actif';save('muted2',muted);started=started||!!navigator.userActivation?.isActive;theme()}
 audio()
-$('#sound').onclick=()=>{muted=+!muted;audio()}
+$('#sound').onclick=()=>{started=true;muted=+!muted;audio()}
 if(!document.fullscreenEnabled)$('#full').hidden=true
 $('#full').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()
 function prepare(){
@@ -22,7 +30,7 @@ function prepare(){
 }
 function best(){return Math.max(get(key),mode===1&&level>=2?get('best'+(level-2)):0)}
 function menu(){
- state='menu';prepare();silence();show()
+ state='menu';prepare();theme();show()
  tabs.forEach((b,i)=>{b.classList.toggle('on',mode===i);b.setAttribute('aria-pressed',mode===i)})
  $('#num').textContent=mode===0?'Parcours 0'+(stage+1)+' / 06':mode===1?'Difficulté '+(level+1)+' / 5':stamp
  $('#name').textContent=mode===0?names[stage]:mode===1?levels[level]:'Circuit quotidien'
@@ -43,7 +51,7 @@ tabs.forEach((b,i)=>b.onclick=()=>{mode=i;menu()})
 $('#prev').onclick=()=>move(-1);$('#next').onclick=()=>move(1)
 function start(resume=false){
  if(!resume)prepare()
- state='play';show();unlock();track(mode===2||(!mode&&stage%2===1));music();hud()
+ state='play';show();started=true;theme();hud()
 }
 function hud(){
  $('#stats').textContent=(run.route?run.cleared+' / '+run.route.length+' portes':run.time.toFixed(2)+' s')+'   ·   ♦ '+run.gems
@@ -52,7 +60,7 @@ function hud(){
 }
 function stop(s){
  if(state!=='play')return
- state=s;show();silence()
+ state=s;show();theme()
  const win=s==='win',pause=s==='pause',value=run.route?run.cleared:run.time
  if(!pause){
   save(key,Math.max(best(),value));save('gems.'+key,Math.max(get('gems.'+key),run.gems))
@@ -87,7 +95,7 @@ onpointerdown=e=>{if(state==='play'&&!e.target.closest('button')){e.target.setPo
 onpointermove=e=>{if(touch.has(e.pointerId))touch.set(e.pointerId,e.clientX<innerWidth/2?-1:1)}
 onpointerup=onpointercancel=e=>touch.delete(e.pointerId)
 addEventListener('lostpointercapture',onpointerup)
-onblur=()=>stop('pause');document.onvisibilitychange=()=>{if(document.hidden)stop('pause');else if(state==='menu')menu()}
+onblur=()=>stop('pause');document.onvisibilitychange=()=>{if(document.hidden)stop('pause');theme()}
 function frame(t){
  const dt=Math.min(.08,(t-(last||t))/1000);last=t
  if(state==='menu')clock+=dt

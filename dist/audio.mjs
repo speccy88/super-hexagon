@@ -1,11 +1,7 @@
-// Original score played through the Web-SID / SIDcog DSP. The file fallback is
-// the same register score rendered by that engine for browsers without worklets.
+// Comic Bakery from Web-SID, 25 register bytes per frame at 50 Hz.
 let context,master,scoreGain,analyser,node,loading,source;
-let acid=false,fallback=false;
-const tracks=[
-  {title:"Phase Angle",file:"phase-angle.m4a"},
-  {title:"Prism Drift",file:"prism-drift.m4a"}
-];
+let fallback=false;
+const tracks=[{title:'Comic Bakery',file:'comic-bakery.m4a'}];
 export const trackTitles=tracks.map(track=>track.title);
 let requested=false,enabled=true,volume=.72,pausedAt=0,startedAt=0;
 let tableRequest;
@@ -31,8 +27,6 @@ export function readWaveform(target){
   if(analyser&&enabled&&context.state==='running')analyser.getByteTimeDomainData(target);
   else target.fill(128);
 }
-// Both arrangements have the same 60-second form. Starting the new buffer at
-// the old bar position keeps the change aligned even on the AAC fallback.
 function releaseSource(time){
   const previous=source;
   if(!previous)return;
@@ -56,7 +50,7 @@ function loadTrack(index){
 function syncTransport(){
   if(node){node.port.postMessage(requested?'play':'pause');return}
   if(!fallback)return;
-  const index=Number(acid),track=tracks[index];
+  const index=0,track=tracks[index];
   const time=context.currentTime;
   if(!track.buffer)loadTrack(index);
   if(!requested){releaseSource(time);return}
@@ -70,19 +64,16 @@ function syncTransport(){
   player.start(time,pausedAt%track.buffer.duration);
   gain.gain.setTargetAtTime(1,time,.006);
 }
-export function setAcidMusic(value){
-  const selected=Boolean(value);
-  if(acid===selected)return;
-  acid=selected;
-  if(node)node.port.postMessage({acid});
-  else syncTransport();
-}
 async function prepare(){
   if(context.audioWorklet){
     try{
-      const [table]=await Promise.all([getTable(),context.audioWorklet.addModule(new URL('./sid/worklet.mjs',import.meta.url))]);
+      const [table,frames]=await Promise.all([getTable(),fetch(asset('Comic_Bakery.dmp')).then(async r=>{
+        const data=new Uint8Array(await r.arrayBuffer());
+        if(!r.ok||data.length!==237225)throw Error('Incomplete SID dump');
+        return data;
+      }),context.audioWorklet.addModule(new URL('./sid/worklet.mjs',import.meta.url))]);
       node=new AudioWorkletNode(context,'hexagon-sid-score',{
-        numberOfInputs:0,numberOfOutputs:1,outputChannelCount:[1],processorOptions:{table,acid}
+        numberOfInputs:0,numberOfOutputs:1,outputChannelCount:[1],processorOptions:{table,frames}
       });
       node.connect(scoreGain);
       syncTransport();
