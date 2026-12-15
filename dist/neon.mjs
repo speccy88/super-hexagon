@@ -1,10 +1,20 @@
 const code=`
-@group(0) @binding(0) var<uniform> u:array<vec4f,12>;
+@group(0) @binding(0) var<uniform> u:array<vec4f,14>;
 @vertex fn vs(@builtin(vertex_index) i:u32)->@builtin(position) vec4f{
  return vec4f(array<vec2f,3>(vec2f(-1,-1),vec2f(3,-1),vec2f(-1,3))[i],0,1);
 }
 @fragment fn fs(@builtin(position) pos:vec4f)->@location(0) vec4f{
- let p=(pos.xy-u[0].xy)/u[0].z;
+ let screen=(pos.xy-u[0].xy)/u[0].z;
+ let axis=u[12].xy;
+ let sn=u[12].z;
+ let cs=u[12].w;
+ let dist=u[13].x;
+ let along=dot(screen,axis);
+ let denom=max(.16,cs+along*sn/dist);
+ let p=(screen*cs+axis*along*(1.-cs))/denom;
+ // Intersection of the viewing ray with planes below the playing surface.
+ let ray=(p-axis*(sn*dist))/(dist*cs);
+ let stage=u[13].z;
  let t=u[1].x;
  let angle=atan2(p.y,p.x+0.000001)-u[0].w;
  let a=fract(angle/6.2831853)*6.;
@@ -19,9 +29,54 @@ const code=`
  let uv=vec2f(a*19.,log(.12+r)*15.+t*2.);
  let seed=fract(sin(dot(floor(uv),vec2f(13.13,77.7)))*4351.7);
  col+=step(.88,seed)*exp(-length((fract(uv)-.5)*vec2f(18.,8.)))*(.27+tint);
+ if(u[13].w>0.){
+  let floorP=p+ray*(.26+.13*stage);
+  let fa=atan2(floorP.y,floorP.x+.000001)-u[0].w*.42;
+  let k=fract(fa*.95492966);
+  let rr=length(floorP)*cos((k-.5)*1.04719755);
+  let grid=abs(fract(log(rr+.2)*3.9+t*.56)-.5);
+  let power=.55+.45*cos(6.*fa+t*.62);
+  col+=vec3f(.13,.51,.83)*(.1+.23*stage)*power*(exp(-grid*42.)+exp(-min(k,1.-k)*98.));
+  col*=1.-.56*smoothstep(1.,2.8,length(screen));
+ }
  for(var i=0u;i<u32(u[1].z);i++){
    let b=u[2u+i];
-   if((u32(b.z)&(1u<<side))==0u){continue;}
+   let bits=u32(b.z);
+   let solid=(bits&(1u<<side))!=0u;
+   let thick=u[13].y*smoothstep(.15,.64,b.x);
+   // Clip the ray to the four half-spaces of each extruded trapezoid.
+   if(thick>0. && r>b.x-.29 && r<b.x+b.y+.29 && (!solid||r<b.x||r>b.x+b.y)){
+    var first=thick;
+    var shade=0.;
+    let nearSide=select(5u,1u,f>.5);
+    for(var j=0u;j<2u;j++){
+     let n=(side+nearSide*j)%6u;
+     if((bits&(1u<<n))==0u){continue;}
+     let ang=u[0].w+(f32(n)+.5)*1.04719755;
+     let norm=vec2f(cos(ang),sin(ang));
+     let tanV=vec2f(-norm.y,norm.x);
+     let nx=dot(norm,p);let ny=dot(tanV,p);
+     let dx=dot(norm,ray);let dy=dot(tanV,ray);
+     let gap=vec4f(nx-b.x*.8660254,(b.x+b.y)*.8660254-nx,nx*.57735027-ny,nx*.57735027+ny);
+     let slope=vec4f(dx,-dx,dx*.57735027-dy,dx*.57735027+dy);
+     let hit=-gap/select(slope,vec4f(.000001),abs(slope)<vec4f(.000001));
+     let lo=select(vec4f(-100.),hit,slope>=vec4f(0.));
+     let hi=select(hit,vec4f(100.),slope>=vec4f(0.));
+     let enter=max(max(lo.x,lo.y),max(lo.z,lo.w));
+     let leave=min(min(hi.x,hi.y),min(hi.z,hi.w));
+     if(enter>=0. && enter<first && enter<=leave){
+      first=enter;
+      shade=select(.45+.19*sin(ang+t*.4),.88,enter==lo.z||enter==lo.w);
+     }
+    }
+    if(first<thick){
+     let z=first/thick;
+     let seam=exp(-abs(z-.78)*38.);
+     let ribs=step(.95,fract(f*14.))*smoothstep(.14,.24,z)*(1.-smoothstep(.55,.66,z));
+     col=tint*(shade*(.86-.65*z)+.66*seam+.28*ribs)+vec3f(.022,.042,.095)+vec3f(.22,.42,.48)*seam;
+    }
+   }
+   if(!solid){continue;}
    let d=r-b.x;
    let edge=max(-d,d-b.y);
    let x=clamp(d/b.y,0.,1.);
@@ -30,7 +85,7 @@ const code=`
    let bevel=exp(-abs(edge)*240.);
    let stripe=exp(-abs(x-.82)*95.);
    col+=c*(.36*exp(-abs(edge)*36.)+.48*exp(-abs(edge)*112.));
-   col=mix(col,c*.24,(1.-smoothstep(.012,.015,edge))*step(b.y,d));
+   if(thick==0.){col=mix(col,c*.24,(1.-smoothstep(.012,.015,edge))*step(b.y,d));}
    col=mix(col,light+bevel*.76+stripe*.38+.22*exp(-spoke*170.),1.-smoothstep(-aa,aa,edge));
  }
  col+=tint*.29*exp(-abs(r-.145)*24.);
@@ -44,17 +99,18 @@ export async function initNeon(canvas){
  const module=device.createShaderModule({code});
  const pipeline=await device.createRenderPipelineAsync({layout:'auto',vertex:{module,entryPoint:'vs'},fragment:{module,entryPoint:'fs',targets:[{format}]}});
  context.configure({device,format,alphaMode:'opaque'});
- const data=new Float32Array(48);
+ const data=new Float32Array(56);
  const buffer=device.createBuffer({size:data.byteLength,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
  const bind=device.createBindGroup({layout:pipeline.getBindGroupLayout(0),entries:[{binding:0,resource:{buffer}}]});
  let lost=false;
  device.lost.then(()=>{lost=true;canvas.hidden=true});
- return (w,h,cx,cy,s,rot,t,hue,bands)=>{
+ return (w,h,cx,cy,s,rot,t,hue,bands,cam)=>{
   if(lost||!w||!h||bands.length>10)return false;
   const k=Math.min(devicePixelRatio,2,Math.sqrt(2100000/(w*h)));
   if(canvas.width!==Math.round(w*k))canvas.width=Math.round(w*k);
   if(canvas.height!==Math.round(h*k))canvas.height=Math.round(h*k);
   data.set([cx*k,cy*k,s*k,rot,t,hue*Math.PI/180,bands.length,0]);
+  data.set(cam?[cam.vx,cam.vy,cam.sn,cam.cs,cam.D,cam.depth,cam.progress,1]:[0,1,0,1,3.45,0,0,0],48);
   bands.forEach((b,i)=>data.set(b,8+4*i));
   device.queue.writeBuffer(buffer,0,data);
   const e=device.createCommandEncoder();

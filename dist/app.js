@@ -4,6 +4,15 @@ import {draw} from './scene.mjs'
 const $=q=>document.querySelector(q),tabs=[...document.querySelectorAll('nav button')]
 const get=k=>{try{return +localStorage.getItem('hexarcade.'+k)||0}catch{return 0}}
 const save=(k,v)=>{try{localStorage.setItem('hexarcade.'+k,v)}catch{}}
+let moving=!get('fixedCamera')
+function cameraButton(){
+ const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches
+ $('#camera').textContent=reduced?'Mouvements réduits':moving?'Vue dynamique':'Vue fixe'
+ $('#camera').disabled=reduced
+ $('#camera').setAttribute('aria-pressed',String(moving&&!reduced))
+}
+$('#camera').onclick=()=>{moving=!moving;save('fixedCamera',Number(!moving));cameraButton()}
+cameraButton()
 const names=['Initiation','Spirale','Zigzag','Bifurcation','Inversion','Convergence']
 const tips=['Traverse les ouvertures. Quatre diamants chargent un bouclier.','Suis la spirale et anticipe son changement de sens.','Alterne gauche et droite. Repère les doubles déplacements.','Choisis entre le passage le plus proche et celui du diamant.','Anticipe les inversions de rotation et les sauts de deux secteurs.','Combine les motifs précédents à pleine vitesse.']
 const levels=['Entraînement','Facile','Normal','Difficile','Extrême']
@@ -77,6 +86,7 @@ function stop(s){
  $('#summary').innerText=$('#stats').textContent+'\nMeilleure série ×'+run.peak+' · '+(run.route?'Record de diamants : '+get('gems.'+key):'Record : '+best().toFixed(2)+' s')
  if(win)$('#summary').innerText+='\nÉtoiles : arrivée, 60 % et 100 % des diamants.'
  $('#again').textContent=pause?'Reprendre':win&&!mode&&stage<5?'Parcours suivant':'Rejouer'
+ $('#camera').hidden=!pause
  $('#retry').hidden=!(pause||win&&!mode&&stage<5)
 }
 function primary(){if(state==='win'&&!mode&&stage<5)stage++;start(state==='pause')}
@@ -108,7 +118,7 @@ function frame(t){
   hud()
   if(!run.alive)stop('lost');else if(run.cleared===run.route?.length)stop('win')
  }
- draw(run,state==='menu',clock,mode===1?level:run.index)
+ draw(run,state==='menu',clock,mode===1?level:run.index,moving)
  requestAnimationFrame(frame)
 }
 menu();requestAnimationFrame(frame)

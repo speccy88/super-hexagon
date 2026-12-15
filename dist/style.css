@@ -21,3 +21,4 @@ aside{display:grid;place-items:center;background:#030915ba;backdrop-filter:blur(
 #song{border:none;background:#071323bd;font:inherit;padding:0 9px;height:36px;color:#99edff;white-space:nowrap}
 @media(max-width:600px){#guide{display:none}#song{font-size:12px}#api{display:block}}
 @media(max-height:640px) and (orientation:landscape){footer{display:flex;top:6px;bottom:auto;right:auto}#guide,#api{display:none}#song{height:31px;font-size:11px}}
+#camera{display:block;margin:5px auto;width:100%;color:var(--ice)}#camera[hidden]{display:none}aside{overflow:auto}

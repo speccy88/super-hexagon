@@ -1,9 +1,12 @@
+import {camera} from './view.mjs'
 import {initNeon} from './neon.mjs'
 import {sector as S,playerR} from './engine.mjs'
 const canvas=document.querySelector('#art'),c=canvas.getContext('2d'),gpu=document.querySelector('#gpu'),api=document.querySelector('#api')
 let render,trail=[],old
 initNeon(gpu).then(f=>render=f).catch(console.warn)
-const motion=!matchMedia('(prefers-reduced-motion:reduce)').matches
+const reduce=matchMedia("(prefers-reduced-motion: reduce)")
+let motion=!reduce.matches
+reduce.onchange=()=>{motion=!reduce.matches;trail=[]}
 const pt=(r,a)=>[Math.cos(a)*r,Math.sin(a)*r]
 function path(points,fill,stroke,width=1){
  c.beginPath();for(const p of points)c.lineTo(...p);c.closePath()
@@ -17,21 +20,97 @@ function glow(r,color){
  const g=c.createRadialGradient(0,0,0,0,0,r);g.addColorStop(0,color);g.addColorStop(1,'transparent');c.fillStyle=g;c.fillRect(-r,-r,r*2,r*2)
 }
 const cyan='#80f5ff',hot='#ff6639'
-export function draw(run,menu,clock,index){
+function playfield(run,cam,a,t,hue,bands,active){
+ const {project:P,s,depth,progress}=cam
+ const polar=(r,b,z=0)=>P(r*Math.cos(b),r*Math.sin(b),z)
+ function ring(r,b,z,fill,line,width=1){path(Array.from({length:6},(_,i)=>polar(r,b+i*S,z)),fill,line,width)}
+ function orbit(r,start,end,color,width){
+  c.beginPath()
+  const steps=Math.ceil((end-start)*14)
+  for(let i=0;i<=steps;i++)c.lineTo(...polar(r,start+(end-start)*i/steps))
+  c.strokeStyle=color;c.lineWidth=width;c.stroke()
+ }
+ if(!active){
+  glow(s*1.7,'#144780')
+  for(let j=0;j<20;j++){
+   ring(.18+j*.13-(t*.06)%.13,a,0,null,'#53d4ff21')
+   ring(.34+j*.18-(t*.08)%.18,a*.42,.26+.13*progress,null,'#53d4ff1c')
+  }
+  for(const [r,d,m] of bands)for(let i=0;i<6;i++)if(m&(1<<i)){
+   const b=a+i*S,mid=b+S/2,g=c.createLinearGradient(...polar(r*.866,mid),...polar((r+d)*.866,mid))
+   const tone=hue+i*3
+   for(const [v,l] of [[0,90],[.08,61],[.55,42],[.88,65],[1,36]])g.addColorStop(v,'hsl('+tone+' 96% '+l+'%)')
+   const corners=z=>[polar(r,b,z),polar(r+d,b,z),polar(r+d,b+S,z),polar(r,b+S,z)]
+   const top=corners(0),k=Math.min(1,Math.max(0,(r-.15)/.49)),base=corners(depth*k*k*(3-2*k))
+   for(let j=0;j<4;j++){
+    const n=(j+1)%4
+    path([top[j],top[n],base[n],base[j]],'hsl('+tone+' 72% '+(j%2?22:35)+'%)','#ffffff34')
+   }
+   path(top,g,'#ffffff9a')
+  }
+ }
+ for(let i=0;i<72;i++){
+  const b=i*Math.PI/36+a
+  c.beginPath();c.moveTo(...polar(.94,b));c.lineTo(...polar(i%6?.954:.984,b));c.strokeStyle=i%6?'#9cddff38':'#a6e5ff88';c.lineWidth=1.3;c.stroke()
+ }
+ orbit(playerR,0,Math.PI*2,'#ffffff61',1)
+ if(run.charge===4)orbit(.166,0,Math.PI*2,cyan,3)
+ if(run.time-run.breakTime<.5&&motion)orbit(.2+run.time-run.breakTime,0,Math.PI*2,cyan,2)
+ for(const wall of run.walls)if(!wall.checked){
+  const b=a+wall.target,dist=(wall.r+wall.width/2)*.866
+  c.save();c.translate(...polar(dist,b));c.rotate(b)
+  const d=Math.max(6,s*.027)
+  glow(d*3,'#ffb821ba')
+  path([[d,0],[0,d*.78],[-d,0],[0,-d*.78]],'#ffad0a','#fff7b6',1.5)
+  path([[d,0],[0,-d*.78],[-d,0],[0,.18*d]],'#ffef98')
+  c.restore()
+ }
+ if(motion&&run.time-run.lastGem<.38){
+  const age=(run.time-run.lastGem)/.38
+  c.save();c.translate(...polar(playerR,a+run.gemAngle));c.globalAlpha=1-age
+  for(let i=0;i<12;i++){c.fillStyle=i%2?'#fff':'#ffbf3b';c.fillRect(...pt(s*age*(i%2?.105:.17),i*S/2),3,3)}
+  c.restore()
+ }
+ // Recessed central shaft with a floating crystal.
+ ring(.126,a,0,'#030916',cyan,2)
+ c.save();c.clip()
+ for(let i=5;i>=1;i--)ring(.113,a,.023*i,null,'#287d9c',1)
+ c.restore()
+ glow(s*.109,'#009dffaa')
+ const z=-.027-.012*Math.sin(t*2.6)
+ for(let i=0;i<6;i++){
+  const b=a+t*.42+i*S
+  path([polar(.071,b,z),polar(.071,b+S,z),P(0,0,z-.064)],['#117899','#42defb','#ddffff','#67edff','#228fbf','#164976'][i])
+ }
+ if(old!==run){trail=[];old=run}
+ if(motion){
+  if(trail.at(-1)?.time!==run.time)trail.push({angle:run.angle,time:run.time})
+  while(trail.length&&run.time-trail[0].time>.15)trail.shift()
+  for(const v of trail){c.globalAlpha=.7*(1-(run.time-v.time)/.15);const [px,py]=polar(playerR,v.angle+a);c.fillStyle=cyan;c.fillRect(px-2,py-2,4,4)}
+  c.globalAlpha=1
+ }
+ const b=run.angle+a
+ c.save();c.translate(...polar(playerR,b));glow(Math.max(17,s*.066),'#09eeffbd');c.restore()
+ c.shadowColor=cyan;c.shadowBlur=10;c.lineJoin='round'
+ path([polar(playerR+.032,b),polar(playerR-.022,b-.077),polar(playerR-.022,b+.077)],'#fff','#dbffff',s<240?1.8:1)
+}
+export function draw(run,menu,clock,index,moving){
  const w=innerWidth,h=innerHeight,k=Math.min(devicePixelRatio,2),portrait=h>=w
  if(canvas.width!==Math.round(w*k)||canvas.height!==Math.round(h*k)){canvas.width=Math.round(w*k);canvas.height=Math.round(h*k)}
  c.setTransform(k,0,0,k,0,0);c.clearRect(0,0,w,h)
  const t=motion?(menu?clock:run.time):0
- const x=menu&&!portrait?w*.745:w/2,y=menu&&portrait?h*.266:h/2
- const s=menu?(portrait?Math.min(w*.45,h*.213):Math.min(w*.24,h*.43)):Math.min(w,h)*.49
+ const cam=menu?null:camera(run,index,w,h,moving&&motion)
+ const x=menu?(portrait?w/2:w*.745):cam.x,y=menu?(portrait?h*.266:h/2):cam.y
+ const s=menu?(portrait?Math.min(w*.45,h*.213):Math.min(w*.24,h*.43)):cam.s
  const a=menu?-.28+t*.075:run.rotation
  const hue=[12,191,287,153,338,26,215][index]
  const bands=menu?[[.33,.075,55,1],[.49,.139,61,0],[.72,.088,30,1],[.915,.155,55,0],[1.22,.045,45,1],[1.49,.19,59,0]]:run.walls.filter(b=>!b.broken).map(b=>[b.r,b.width,b.open.reduce((m,n)=>m&~(1<<n),63),0])
  let active=false
- try{active=render?.(w,h,x,y,s,a,t,hue,bands)}catch(e){render=null;console.warn(e)}
+ try{active=render?.(w,h,x,y,s,a,t,hue,bands,cam)}catch(e){render=null;console.warn(e)}
  gpu.hidden=!active
  const label=active?'WebGPU':'Canvas 2D';if(api.textContent!==label)api.textContent=label
  c.save();c.translate(x,y)
+ if(!menu){playfield(run,cam,a,t,hue,bands,active);c.restore();return}
  if(!active){
   glow(s*1.7,'#144780')
   for(let j=0;j<18;j++)hex(s*(.18+j*.13-(t*.06)%.13),a,null,'#53d4ff21')
@@ -55,24 +134,6 @@ export function draw(run,menu,clock,index){
    arc(s*.68,b,b+.72,'#bfebff80',1);arc(s*.68,b,b+.11,'#ffffff',3)
    arc(s*1.35,b,b+.43,'#96dbff66',1)
   }
- }else{
-  for(let i=0;i<72;i++){
-   const q=i*Math.PI/36+a
-   arc(s*.94,q,q+.005,i%6?'#9cddff38':'#a6e5ff88',s*(i%6?.013:.044))
-  }
-  if(motion&&run.time-run.lastGem<.38){
-   const age=(run.time-run.lastGem)/.38
-   c.save();c.translate(...pt(s*playerR,a+run.gemAngle));c.globalAlpha=1-age
-   for(let i=0;i<12;i++){c.fillStyle=i%2?'#fff':'#ffbf3b';c.fillRect(...pt(s*age*(i%2?.105:.17),i*S/2),3,3)}
-   c.restore()
-  }
-  arc(s*playerR,0,7,'#ffffff4d',1)
-  for(const wall of run.walls)if(!wall.checked){
-   c.save();c.translate(...pt((wall.r+wall.width/2)*s*.866,a+wall.target));c.rotate(a+wall.target)
-   const d=Math.max(6,s*.027);glow(d*3,'#ffb821ba');path([[d,0],[0,d*.78],[-d,0],[0,-d*.78]],'#ffbb19','#fff7b6',2);c.restore()
-  }
-  if(run.charge===4)arc(.166*s,0,7,cyan,3)
-  if(run.time-run.breakTime<.5&&motion)arc(s*(.2+run.time-run.breakTime),0,7,cyan,2)
  }
  const r=s*(menu?.23:.126)
  hex(r,a,'#061124',cyan,2)
@@ -81,8 +142,6 @@ export function draw(run,menu,clock,index){
  hex(r*.45,a+t*.4,'#0f3758',cyan,2)
  hex(r*.24,-a,'#d8ffff')
  const b=menu?-1.24+.32*Math.sin(t):run.angle+a,d=menu?.28:playerR,z=menu?.048:.032
- if(old!==run||menu)trail=[];old=run
- if(motion&&!menu){trail.push(run.angle);if(trail.length>11)trail.shift();for(let j=0;j<trail.length;j++){c.globalAlpha=j/15;const [px,py]=pt(s*d,trail[j]+a);c.fillStyle=cyan;c.fillRect(px-2,py-2,4,4)}c.globalAlpha=1}
  c.save();c.translate(...pt(s*d,b));glow(Math.max(17,s*.066),'#09eeffbd');c.restore()
  c.shadowColor=cyan;c.shadowBlur=12
  c.lineJoin='round' 
