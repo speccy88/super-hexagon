@@ -1,5 +1,5 @@
 const code=`
-@group(0) @binding(0) var<uniform> u:array<vec4f,20>;
+@group(0) @binding(0) var<uniform> u:array<vec4f,23>;
 @vertex fn vs(@builtin(vertex_index) i:u32)->@builtin(position) vec4f{
  return vec4f(array<vec2f,3>(vec2f(-1,-1),vec2f(3,-1),vec2f(-1,3))[i],0,1);
 }
@@ -17,10 +17,11 @@ const code=`
  let stage=u[13].z;
  let t=u[1].x;
  let angle=atan2(p.y,p.x+0.000001)-u[0].w;
- let a=fract(angle/6.2831853)*6.;
- let side=min(5u,u32(a));
+ let geo=u[22];
+ let a=fract(angle/6.2831853)*geo.x;
+ let side=min(u32(geo.x)-1u,u32(a));
  let f=fract(a);
- let r=length(p)*cos((f-.5)*1.04719755)*1.15470054;
+ let r=length(p)*cos((f-.5)*geo.y)/geo.z;
  let aa=1.25/u[0].z;
  let tint=.46+.44*cos(vec3f(0,4.18879,2.0944)+u[1].y+0.36*sin(angle*2.+t*.4));
  let line=abs(fract(log(.11+r)*2.9+t*.34)-.5);
@@ -32,10 +33,10 @@ const code=`
  if(u[13].w>0.){
   let floorP=p+ray*(.26+.13*stage);
   let fa=atan2(floorP.y,floorP.x+.000001)-u[0].w*.42;
-  let k=fract(fa*.95492966);
-  let rr=length(floorP)*cos((k-.5)*1.04719755);
+  let k=fract(fa/geo.y);
+  let rr=length(floorP)*cos((k-.5)*geo.y);
   let grid=abs(fract(log(rr+.2)*3.9+t*.56)-.5);
-  let power=.55+.45*cos(6.*fa+t*.62);
+  let power=.55+.45*cos(geo.x*fa+t*.62);
   col+=vec3f(.13,.51,.83)*(.1+.23*stage)*power*(exp(-grid*42.)+exp(-min(k,1.-k)*98.));
   col*=1.-.56*smoothstep(1.,2.8,length(screen));
  }
@@ -50,16 +51,16 @@ const code=`
    if(thick>0. && (!solid||r<b.x||r>b.x+b.y)){
     var first=thick;
     var shade=0.;
-    let nearSide=select(5u,1u,f>.5);
+    let nearSide=select(u32(geo.x)-1u,1u,f>.5);
     for(var j=0u;j<2u;j++){
-     let n=(side+nearSide*j)%6u;
+     let n=(side+nearSide*j)%u32(geo.x);
      if((bits&(1u<<n))==0u){continue;}
      let norm=u[14u+n].xy;
      let tanV=vec2f(-norm.y,norm.x);
      let nx=dot(norm,p);let ny=dot(tanV,p);
      let dx=dot(norm,ray);let dy=dot(tanV,ray);
-     let gap=vec4f(nx-b.x*.8660254,(b.x+b.y)*.8660254-nx,nx*.57735027-ny,nx*.57735027+ny);
-     let slope=vec4f(dx,-dx,dx*.57735027-dy,dx*.57735027+dy);
+     let gap=vec4f(nx-b.x*geo.z,(b.x+b.y)*geo.z-nx,nx*geo.w-ny,nx*geo.w+ny);
+     let slope=vec4f(dx,-dx,dx*geo.w-dy,dx*geo.w+dy);
      let hit=-gap/select(slope,vec4f(.000001),abs(slope)<vec4f(.000001));
      let lo=select(vec4f(-100.),hit,slope>=vec4f(0.));
      let hi=select(hit,vec4f(100.),slope>=vec4f(0.));
@@ -100,20 +101,21 @@ export async function initNeon(canvas){
  const module=device.createShaderModule({code});
  const pipeline=await device.createRenderPipelineAsync({layout:'auto',vertex:{module,entryPoint:'vs'},fragment:{module,entryPoint:'fs',targets:[{format}]}});
  context.configure({device,format,alphaMode:'opaque'});
- const data=new Float32Array(80);
+ const data=new Float32Array(92);
  const buffer=device.createBuffer({size:data.byteLength,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
  const bind=device.createBindGroup({layout:pipeline.getBindGroupLayout(0),entries:[{binding:0,resource:{buffer}}]});
  let lost=false;
  device.lost.then(()=>{lost=true;canvas.hidden=true});
- return (w,h,cx,cy,s,rot,t,hue,bands,cam)=>{
+ return (w,h,cx,cy,s,rot,t,hue,bands,cam,sides=6)=>{
   if(lost||!w||!h||bands.length>10)return false;
   const k=Math.min(devicePixelRatio,2,Math.sqrt(2100000/(w*h)));
   if(canvas.width!==Math.round(w*k))canvas.width=Math.round(w*k);
   if(canvas.height!==Math.round(h*k))canvas.height=Math.round(h*k);
   data.set([cx*k,cy*k,s*k,rot,t,hue*Math.PI/180,bands.length,0]);
   data.set(cam?[cam.vx,cam.vy,cam.sn,cam.cs,cam.D,cam.depth,cam.progress,1]:[0,1,0,1,3.45,0,0,0],48);
-  for(let i=0;i<6;i++){
-   const theta=rot+(i+.5)*Math.PI/3,base=56+4*i
+  data.set([sides,2*Math.PI/sides,Math.cos(Math.PI/sides),Math.tan(Math.PI/sides)],88);
+  for(let i=0;i<sides;i++){
+   const theta=rot+(i+.5)*2*Math.PI/sides,base=56+4*i
    data[base]=Math.cos(theta);data[base+1]=Math.sin(theta)
    data[base+2]=.45+.19*Math.sin(theta+t*.4)
   }

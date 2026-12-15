@@ -2,12 +2,12 @@
 <body><canvas id="gpu"></canvas><canvas id="art"></canvas>
 <header><div class="brand"><svg width="32" height="34" viewBox="0 0 32 34"><path fill="none" stroke="#ff633d" stroke-width="4" d="M16 2 29 10V24L16 32 3 24V10Z M16 11 21 14V20L16 23 11 20V14Z"/></svg>HEX ARCADE</div><div id="tools"><button id="sound" aria-label="Son">Son actif</button><button id="full" aria-label="Plein écran">⛶</button></div></header>
 <main><h1>SUPER<br><span>HEXAGON</span></h1>
-<nav><button>Campagne</button><button>Survie</button><button>Défi du jour</button></nav>
+<nav><button>Campagne</button><button>Survie</button><button>Défi du jour</button><button>Arcade</button></nav>
 <section><button id="prev" aria-label="Précédent">‹</button><div><small id="num"></small><h2 id="name"></h2></div><button id="next" aria-label="Suivant">›</button></section>
 <div id="progress"></div><p id="hint"></p>
 <button class="go" id="start">▶︎　JOUER <kbd>ESPACE</kbd></button>
 </main>
 <footer><span id="guide">← →　ou　A / D　 pour tourner</span><button id="song" aria-label="Passer au morceau suivant">♫ Lecture aléatoire</button><span id="api">Canvas 2D</span></footer>
-<div id="hud" hidden><div id="stats"></div><button id="pause" aria-label="Pause">Ⅱ</button><div id="bar"></div><div id="charge"></div></div>
-<aside hidden><article><small id="tag"></small><h2 id="title"></h2><p id="summary"></p><button id="again" class="go"></button><button id="camera" hidden></button><button id="retry">Rejouer</button><button id="back">Menu principal</button></article></aside>
+<div id="hud" hidden><div id="stats"></div><button id="pause" aria-label="Pause">Ⅱ</button><div id="bar"></div><button id="flip" hidden aria-label="Demi-tour">180°</button><div id="charge"></div></div>
+<aside hidden><article><small id="tag"></small><h2 id="title"></h2><p id="summary"></p><button id="again" class="go"></button><button id="practice" hidden>Reprendre au ralenti · 65 %</button><button id="camera" hidden></button><button id="retry">Rejouer</button><button id="back">Menu principal</button></article></aside>
 <script type="module" src="app.js"></script></body></html>
