@@ -35,7 +35,7 @@ export function makeRun(level) {
   return {
     level, angle: wrap(-sector / 2), rotation: -Math.PI / 2,
     time: 0, spawn: 0, group: 0, step: 0, gap: 5, sign: 1,
-    spawned: 0, cleared: 0, walls: [], alive: true
+    chain:0, peak:0, gems:0, lastGem:-5, spawned: 0, cleared: 0, walls: [], alive: true
   };
 }
 
@@ -61,7 +61,7 @@ function spawnWall(run, random) {
   if (practice || (easy && run.step === 0)) open.push(lane(run.gap - 1));
   if (!practice && !easy && run.group === 3) open.push(lane(run.gap + 3));
   const width = !practice && !easy && run.group === 2 ? .105 : .073;
-  run.walls.push({r: 1.56, width, open, passed: false});
+  run.walls.push({r: 1.56, width, open, target:(run.gap+.5)*sector, passed: false});
   run.step = (run.step + 1) % 4;
   run.spawned++;
 }
@@ -139,6 +139,15 @@ export function advance(run, dt, direction, random = Math.random) {
     if (hitsWall(wall, run.angle)) {
       run.alive = false;
       return;
+    }
+    if (!wall.checked && wall.r + wall.width/2 <= playerR/.8660254) {
+      wall.checked=true;
+      if(Math.abs(wrap(run.angle-wall.target+Math.PI)-Math.PI)<.22){
+        run.gems++;
+        run.peak=Math.max(run.peak,++run.chain);
+        run.lastGem=run.time;
+        run.gemAngle=wall.target;
+      } else run.chain=0;
     }
     if (!wall.passed && wall.r + wall.width < minPlayerRadius) {
       wall.passed = true;
