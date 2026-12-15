@@ -1,5 +1,5 @@
 const code=`
-@group(0) @binding(0) var<uniform> u:array<vec4f,14>;
+@group(0) @binding(0) var<uniform> u:array<vec4f,20>;
 @vertex fn vs(@builtin(vertex_index) i:u32)->@builtin(position) vec4f{
  return vec4f(array<vec2f,3>(vec2f(-1,-1),vec2f(3,-1),vec2f(-1,3))[i],0,1);
 }
@@ -41,19 +41,20 @@ const code=`
  }
  for(var i=0u;i<u32(u[1].z);i++){
    let b=u[2u+i];
+   // Outside this range both the extrusion and its glow are negligible.
+   if(r<b.x-.29 || r>b.x+b.y+.29){continue;}
    let bits=u32(b.z);
    let solid=(bits&(1u<<side))!=0u;
    let thick=u[13].y*smoothstep(.15,.64,b.x);
    // Clip the ray to the four half-spaces of each extruded trapezoid.
-   if(thick>0. && r>b.x-.29 && r<b.x+b.y+.29 && (!solid||r<b.x||r>b.x+b.y)){
+   if(thick>0. && (!solid||r<b.x||r>b.x+b.y)){
     var first=thick;
     var shade=0.;
     let nearSide=select(5u,1u,f>.5);
     for(var j=0u;j<2u;j++){
      let n=(side+nearSide*j)%6u;
      if((bits&(1u<<n))==0u){continue;}
-     let ang=u[0].w+(f32(n)+.5)*1.04719755;
-     let norm=vec2f(cos(ang),sin(ang));
+     let norm=u[14u+n].xy;
      let tanV=vec2f(-norm.y,norm.x);
      let nx=dot(norm,p);let ny=dot(tanV,p);
      let dx=dot(norm,ray);let dy=dot(tanV,ray);
@@ -66,7 +67,7 @@ const code=`
      let leave=min(min(hi.x,hi.y),min(hi.z,hi.w));
      if(enter>=0. && enter<first && enter<=leave){
       first=enter;
-      shade=select(.45+.19*sin(ang+t*.4),.88,enter==lo.z||enter==lo.w);
+      shade=select(u[14u+n].z,.88,enter==lo.z||enter==lo.w);
      }
     }
     if(first<thick){
@@ -99,7 +100,7 @@ export async function initNeon(canvas){
  const module=device.createShaderModule({code});
  const pipeline=await device.createRenderPipelineAsync({layout:'auto',vertex:{module,entryPoint:'vs'},fragment:{module,entryPoint:'fs',targets:[{format}]}});
  context.configure({device,format,alphaMode:'opaque'});
- const data=new Float32Array(56);
+ const data=new Float32Array(80);
  const buffer=device.createBuffer({size:data.byteLength,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
  const bind=device.createBindGroup({layout:pipeline.getBindGroupLayout(0),entries:[{binding:0,resource:{buffer}}]});
  let lost=false;
@@ -111,6 +112,11 @@ export async function initNeon(canvas){
   if(canvas.height!==Math.round(h*k))canvas.height=Math.round(h*k);
   data.set([cx*k,cy*k,s*k,rot,t,hue*Math.PI/180,bands.length,0]);
   data.set(cam?[cam.vx,cam.vy,cam.sn,cam.cs,cam.D,cam.depth,cam.progress,1]:[0,1,0,1,3.45,0,0,0],48);
+  for(let i=0;i<6;i++){
+   const theta=rot+(i+.5)*Math.PI/3,base=56+4*i
+   data[base]=Math.cos(theta);data[base+1]=Math.sin(theta)
+   data[base+2]=.45+.19*Math.sin(theta+t*.4)
+  }
   bands.forEach((b,i)=>data.set(b,8+4*i));
   device.queue.writeBuffer(buffer,0,data);
   const e=device.createCommandEncoder();

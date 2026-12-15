@@ -16,7 +16,7 @@ cameraButton()
 const names=['Initiation','Spirale','Zigzag','Bifurcation','Inversion','Convergence']
 const tips=['Traverse les ouvertures. Quatre diamants chargent un bouclier.','Suis la spirale et anticipe son changement de sens.','Alterne gauche et droite. Repère les doubles déplacements.','Choisis entre le passage le plus proche et celui du diamant.','Anticipe les inversions de rotation et les sauts de deux secteurs.','Combine les motifs précédents à pleine vitesse.']
 const levels=['Entraînement','Facile','Normal','Difficile','Extrême']
-let mode=0,stage=Math.min(5,get('chapter')),level=1,state='menu',run,key,stamp,started=false,muted=get('muted2'),last=0,acc=0,clock=0
+let mode=0,stage=Math.min(5,get('chapter')),level=1,state='menu',run,key,stamp,started=false,muted=get('muted2'),last=null,clock=0
 const keys=new Set(),touch=new Map(),coarse=matchMedia('(pointer:coarse)').matches
 if(coarse)$('#guide').textContent='Maintiens le côté gauche ou droit'
 function theme(){
@@ -51,7 +51,7 @@ function menu(){
  $('#hint').textContent=mode===1?'Évite les murs sans bouclier. Record de survie : '+best().toFixed(2)+' s.':(mode===2?'Même parcours pour tous jusqu’à minuit au Québec.':tips[stage])+' '+(get('win.'+key)||(!mode&&get('win.'+stage))?'✓ ':'')+best()+'/'+run.route.length+' portes.'
 }
 function show(){
- keys.clear();touch.clear();acc=0;last=0
+ keys.clear();touch.clear();last=null
  for(const q of ['header','main','footer'])$(q).hidden=state!=='menu'
  $('#hud').hidden=state!=='play';$('aside').hidden=['play','menu'].includes(state)
  document.activeElement?.blur()
@@ -63,10 +63,15 @@ function start(resume=false){
  if(!resume)prepare()
  state='play';show();started=true;theme();hud()
 }
+const stats=$('#stats'),charge=$('#charge'),bar=$('#bar')
+let lastProgress=-1
 function hud(){
- $('#stats').textContent=(run.route?run.cleared+' / '+run.route.length+' portes':run.time.toFixed(2)+' s')+'   ·   ♦ '+run.gems
- $('#bar').style.width=run.route?100*run.cleared/run.route.length+'%':'0'
- $('#charge').textContent=run.route?run.time-run.breakTime<.7?'Impact absorbé':run.charge===4?'⬡ Bouclier actif':'Bouclier  '+'◆'.repeat(run.charge)+'◇'.repeat(4-run.charge):'Série ×'+run.chain
+ const text=(run.route?run.cleared+' / '+run.route.length+' portes':run.time.toFixed(2)+' s')+'   ·   ♦ '+run.gems
+ if(stats.textContent!==text)stats.textContent=text
+ const progress=run.route?100*run.cleared/run.route.length:0
+ if(progress!==lastProgress){bar.style.width=progress+'%';lastProgress=progress}
+ const shield=run.route?run.time-run.breakTime<.7?'Impact absorbé':run.charge===4?'⬡ Bouclier actif':'Bouclier  '+'◆'.repeat(run.charge)+'◇'.repeat(4-run.charge):'Série ×'+run.chain
+ if(charge.textContent!==shield)charge.textContent=shield
 }
 function stop(s){
  if(state!=='play')return
@@ -103,17 +108,27 @@ onkeydown=e=>{
 }
 onkeyup=e=>keys.delete(e.code)
 onpointerdown=e=>{if(state==='play'&&!e.target.closest('button')){e.target.setPointerCapture(e.pointerId);touch.set(e.pointerId,e.clientX<innerWidth/2?-1:1)}}
-onpointermove=e=>{if(touch.has(e.pointerId))touch.set(e.pointerId,e.clientX<innerWidth/2?-1:1)}
+onpointermove=e=>{
+ const previous=touch.get(e.pointerId)
+ if(!previous)return
+ const side=e.clientX<innerWidth/2?-1:1
+ if(previous!==side)touch.set(e.pointerId,side)
+}
 onpointerup=onpointercancel=e=>touch.delete(e.pointerId)
 addEventListener('lostpointercapture',onpointerup)
 onblur=()=>stop('pause');document.onvisibilitychange=()=>{if(document.hidden)stop('pause');theme()}
 function frame(t){
- const dt=Math.min(.08,(t-(last||t))/1000);last=t
+ const dt=Math.min(.08,Math.max(0,(t-(last??t))/1000));last=t
  if(state==='menu')clock+=dt
  if(state==='play'){
-  const values=[...touch.values()],dir=+(keys.has('KeyD')||keys.has('ArrowRight')||values.includes(1))-(keys.has('KeyA')||keys.has('ArrowLeft')||values.includes(-1))
-  const gems=run.gems;acc+=dt
-  while(acc>=1/120&&run.alive){advance(run,1/120,dir);acc-=1/120}
+  let right=keys.has('KeyD')||keys.has('ArrowRight'),left=keys.has('KeyA')||keys.has('ArrowLeft')
+  for(const side of touch.values()){if(side===1)right=true;else left=true}
+  const dir=Number(right)-Number(left),gems=run.gems
+  // Integrate the fractional tail before presenting this frame. Keep every
+  // collision check at most 1/120 s apart, even after a missed frame.
+  for(let remaining=dt;remaining>1e-10&&run.alive;remaining-=1/120){
+   advance(run,Math.min(remaining,1/120),dir)
+  }
   if(run.gems>gems)note('chain',run.chain)
   hud()
   if(!run.alive)stop('lost');else if(run.cleared===run.route?.length)stop('win')

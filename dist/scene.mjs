@@ -49,9 +49,16 @@ function playfield(run,cam,a,t,hue,bands,active){
    path(top,g,'#ffffff9a')
   }
  }
- for(let i=0;i<72;i++){
-  const b=i*Math.PI/36+a
-  c.beginPath();c.moveTo(...polar(.94,b));c.lineTo(...polar(i%6?.954:.984,b));c.strokeStyle=i%6?'#9cddff38':'#a6e5ff88';c.lineWidth=1.3;c.stroke()
+ // Batch the dial into two strokes instead of one per tick.
+ c.lineWidth=1.3
+ for(let group=0;group<2;group++){
+  c.beginPath()
+  for(let i=0;i<72;i++){
+   if((i%6===0)!==(group===1))continue
+   const b=i*Math.PI/36+a
+   c.moveTo(...polar(.94,b));c.lineTo(...polar(group?.984:.954,b))
+  }
+  c.strokeStyle=group?'#a6e5ff88':'#9cddff38';c.stroke()
  }
  orbit(playerR,0,Math.PI*2,'#ffffff61',1)
  if(run.charge===4)orbit(.166,0,Math.PI*2,cyan,3)
@@ -107,7 +114,7 @@ export function draw(run,menu,clock,index,moving){
  const bands=menu?[[.33,.075,55,1],[.49,.139,61,0],[.72,.088,30,1],[.915,.155,55,0],[1.22,.045,45,1],[1.49,.19,59,0]]:run.walls.filter(b=>!b.broken).map(b=>[b.r,b.width,b.open.reduce((m,n)=>m&~(1<<n),63),0])
  let active=false
  try{active=render?.(w,h,x,y,s,a,t,hue,bands,cam)}catch(e){render=null;console.warn(e)}
- gpu.hidden=!active
+ if(gpu.hidden!==!active)gpu.hidden=!active
  const label=active?'WebGPU':'Canvas 2D';if(api.textContent!==label)api.textContent=label
  c.save();c.translate(x,y)
  if(!menu){playfield(run,cam,a,t,hue,bands,active);c.restore();return}
