@@ -18,3 +18,6 @@ aside{display:grid;place-items:center;background:#030915ba;backdrop-filter:blur(
 @media(max-height:640px) and (orientation:landscape){main{width:44vw;top:54%}h1{font-size:9vh;margin-bottom:2vh}header{top:6px}.brand,footer,kbd{display:none}#tools{margin-left:auto}section,p{margin:5px 0}p{font-size:13px}button,.go{height:36px}h2{font-size:19px}article h2{font-size:24px}}
 @media(max-width:420px){h2{font-size:21px}article button{padding:0 6px}}@media(max-height:370px) and (orientation:landscape){h1{font-size:7vh}main{top:50%}article button{margin:2px}}
 @media(max-width:550px){#api{display:none}#song{font-size:10px}}
+#song{border:none;background:#071323bd;font:inherit;padding:0 9px;height:36px;color:#99edff;white-space:nowrap}
+@media(max-width:600px){#guide{display:none}#song{font-size:12px}#api{display:block}}
+@media(max-height:640px) and (orientation:landscape){footer{display:flex;top:6px;bottom:auto;right:auto}#guide,#api{display:none}#song{height:31px;font-size:11px}}

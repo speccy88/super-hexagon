@@ -1,5 +1,5 @@
 import {mission,makeRun,modes,advance,sector,playerR} from './engine.mjs'
-import {soundOn,unlock,music,silence,crash,defenseCue as note} from './audio.mjs'
+import {soundOn,nextTrack,music,silence,crash,defenseCue as note} from './audio.mjs'
 import {draw} from './scene.mjs'
 const $=q=>document.querySelector(q),tabs=[...document.querySelectorAll('nav button')]
 const get=k=>{try{return +localStorage.getItem('hexarcade.'+k)||0}catch{return 0}}
@@ -15,6 +15,7 @@ function theme(){
  if(muted||state==='pause'||document.hidden)silence()
  else music()
 }
+$("#song").onclick=()=>{started=true;muted=0;audio();nextTrack()}
 function activate(){started=true;theme()}
 addEventListener('pointerdown',e=>{if(!e.target.closest('#sound'))activate()},{once:true})
 addEventListener('keydown',activate,{once:true})

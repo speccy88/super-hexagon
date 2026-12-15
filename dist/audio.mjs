@@ -1,107 +1,121 @@
-// Comic Bakery from Web-SID, 25 register bytes per frame at 50 Hz.
-let context,master,scoreGain,analyser,node,loading,source;
-let fallback=false;
-const tracks=[{title:'Comic Bakery',file:'comic-bakery.m4a'}];
-export const trackTitles=tracks.map(track=>track.title);
-let requested=false,enabled=true,volume=.72,pausedAt=0,startedAt=0;
-let tableRequest;
-const asset = name => new URL('./sid/assets/'+name,import.meta.url);
-function getTable(){
-  tableRequest ??= fetch(asset('CombinedWaveforms.bin')).then(async response=>{
-    if(!response.ok)throw new Error('Waveform table unavailable');
-    return new Uint8Array(await response.arrayBuffer());
-  }).catch(error=>{tableRequest=null;throw error});
-  return tableRequest;
+// Web-SID register dumps, rendered offline with reSIDfp at the PAL clock.
+// Each 32-second clip shares two seconds with the following clip.
+export const trackTitles=['Comic Bakery','Commando','Auf Wiedersehen Monty','Cybernoid II','Monty on the Run','International Karate','Last Ninja 2','Delta','Cybernoid','Last Ninja 3']
+const count=trackTitles.length, stride=30, overlap=2
+const song=document.querySelector('#song'), cache=new Map(), voices=new Map()
+let context,master,scoreGain,analyser,enabled=true,volume=.72,requested=false,playing=false
+let origin=0,position=0,serial=0,waiting=false
+const mod=n=>((n%count)+count)%count
+const now=()=>playing?context.currentTime-origin:position
+const curve=Float32Array.from({length:129},(_,i)=>Math.sin(i*Math.PI/256))
+const out=curve.slice().reverse()
+function label(i){
+ const name=trackTitles[mod(i)]
+ if(song.textContent!=='♫ '+name+'  ⏭︎')song.textContent='♫ '+name+'  ⏭︎'
 }
-function applyGain(){
-  if(master)master.gain.setTargetAtTime(enabled?volume*.85:0,context.currentTime,.014);
+async function decode(i){
+ for(const ext of ['flac','m4a']){
+  try{
+   const r=await fetch(new URL('./sid/mix/'+i+'.'+ext,import.meta.url),{signal:AbortSignal.timeout(15000)})
+   if(!r.ok)continue
+   const audio=await context.decodeAudioData(await r.arrayBuffer())
+   if(audio.duration>=31.99)return audio
+  }catch{}
+ }
+ throw Error('Audio indisponible')
 }
-export function soundOn(value){enabled=Boolean(value);applyGain()}
-export function soundVolume(fraction){
-  const value=Number(fraction);
-  if(Number.isFinite(value))volume=Math.min(1,Math.max(0,value));
-  applyGain();
+function load(i){
+ const k=mod(i)
+ if(!cache.has(k))cache.set(k,decode(k).catch(e=>{cache.delete(k);throw e}))
+ return cache.get(k)
 }
-export {soundVolume as setVolume};
-export function readWaveform(target){
-  if(analyser&&enabled&&context.state==='running')analyser.getByteTimeDomainData(target);
-  else target.fill(128);
+function schedule(i,buffer,first){
+ if(voices.has(i))return
+ const start=origin+i*stride,t=Math.max(start,context.currentTime),offset=t-start
+ if(offset>=32)return
+ const player=context.createBufferSource(),fade=context.createGain(),gate=context.createGain()
+ player.buffer=buffer;player.connect(fade);fade.connect(gate);gate.connect(scoreGain)
+ const g=fade.gain
+ if(!first&&offset<overlap){
+  const part=curve.slice(Math.min(127,Math.floor(offset/overlap*128)))
+  g.setValueCurveAtTime(part,t,overlap-offset)
+ }
+ if(offset<=stride)g.setValueCurveAtTime(out,start+stride,overlap)
+ else {g.setValueAtTime(Math.cos((offset-stride)*Math.PI/4),t);g.linearRampToValueAtTime(0,start+32)}
+ if(first){gate.gain.setValueAtTime(0,t);gate.gain.linearRampToValueAtTime(1,t+.018)}
+ voices.set(i,{player,gate})
+ player.onended=()=>{if(voices.get(i)?.player===player)voices.delete(i);player.disconnect();fade.disconnect();gate.disconnect()}
+ player.start(t,offset,32-offset)
 }
-function releaseSource(time){
-  const previous=source;
-  if(!previous)return;
-  pausedAt=(pausedAt+time-startedAt)%previous.buffer.duration;
-  source=null;
-  previous.gain.gain.cancelScheduledValues(time);
-  previous.gain.gain.setTargetAtTime(0,time,.003);
-  previous.node.onended=()=>{previous.node.disconnect();previous.gain.disconnect()};
-  previous.node.stop(time+.024);
+function stop(){
+ position=now();playing=false;serial++;waiting=false
+ for(const {player,gate} of voices.values()){
+  const t=context.currentTime
+  gate.gain.cancelScheduledValues(t);gate.gain.setTargetAtTime(0,t,.006);player.stop(t+.04)
+ }
+ voices.clear()
 }
-function loadTrack(index){
-  const track=tracks[index];
-  if(track.buffer||track.pending)return;
-  track.pending=(async()=>{
-    const response=await fetch(asset(track.file));
-    if(!response.ok)throw new Error('Rendered soundtrack unavailable');
-    track.buffer=await context.decodeAudioData(await response.arrayBuffer());
-    syncTransport();
-  })().catch(()=>{}).finally(()=>{track.pending=null});
-}
-function syncTransport(){
-  if(node){node.port.postMessage(requested?'play':'pause');return}
-  if(!fallback)return;
-  const index=0,track=tracks[index];
-  const time=context.currentTime;
-  if(!track.buffer)loadTrack(index);
-  if(!requested){releaseSource(time);return}
-  if(!track.buffer||source?.index===index)return;
-  releaseSource(time);
-  const player=context.createBufferSource(),gain=context.createGain();
-  gain.gain.value=0;
-  player.buffer=track.buffer;player.loop=true;
-  player.connect(gain);gain.connect(scoreGain);
-  source={node:player,gain,buffer:track.buffer,index};startedAt=time;
-  player.start(time,pausedAt%track.buffer.duration);
-  gain.gain.setTargetAtTime(1,time,.006);
-}
-async function prepare(){
-  if(context.audioWorklet){
-    try{
-      const [table,frames]=await Promise.all([getTable(),fetch(asset('Comic_Bakery.dmp')).then(async r=>{
-        const data=new Uint8Array(await r.arrayBuffer());
-        if(!r.ok||data.length!==237225)throw Error('Incomplete SID dump');
-        return data;
-      }),context.audioWorklet.addModule(new URL('./sid/worklet.mjs',import.meta.url))]);
-      node=new AudioWorkletNode(context,'hexagon-sid-score',{
-        numberOfInputs:0,numberOfOutputs:1,outputChannelCount:[1],processorOptions:{table,frames}
-      });
-      node.connect(scoreGain);
-      syncTransport();
-      return;
-    }catch{node=null}
+async function pump(){
+ if(!requested||!context||waiting)return
+ const token=serial,i=Math.floor(now()/stride)
+ label(i)
+ for(const k of cache.keys())if(![mod(i-1),mod(i),mod(i+1)].includes(k))cache.delete(k)
+ waiting=true
+ try{
+  if(!playing){
+   const first=await load(i)
+   if(token!==serial)return
+   origin=context.currentTime-position;playing=true
+   if(i>0&&position-i*stride<overlap&&cache.has(mod(i-1))){
+    const prev=await load(i-1)
+    if(token!==serial)return
+    schedule(i-1,prev,true);schedule(i,first,false)
+   }else schedule(i,first,true)
   }
-  fallback=true;
-  syncTransport();
-
+  for(const n of [i,i+1]){
+   if(voices.has(n))continue
+   const buf=await load(n)
+   if(token!==serial)return
+   schedule(n,buf,false)
+  }
+ }catch{
+  if(token!==serial)return
+  if(!playing||!voices.size){
+   stop();position=(i+1)*stride
+   song.textContent='Nouvel essai…'
+   waiting=true
+   const next=serial
+   setTimeout(()=>{if(serial===next)waiting=false},1500)
+  }
+ }finally{if(token===serial)waiting=false}
+}
+setInterval(pump,350)
+export function nextTrack(){
+ const i=Math.floor(now()/stride)+1
+ stop();position=i*stride;cache.delete(mod(i-1));label(i);music()
+}
+export function soundOn(v){
+ enabled=!!v
+ if(master)master.gain.setTargetAtTime(enabled?volume*.85:0,context.currentTime,.012)
+}
+export function readWaveform(a){
+ if(analyser&&enabled)analyser.getByteTimeDomainData(a)
+ else a.fill(128)
 }
 export function unlock(){
-  try{
-    if(!context){
-      const Audio=window.AudioContext||window.webkitAudioContext;
-      if(!Audio)return;
-      context=new Audio({latencyHint:'interactive'});
-      master=context.createGain();scoreGain=context.createGain();analyser=context.createAnalyser();
-      analyser.fftSize=256;
-      master.gain.value=enabled?volume*.85:0;
-      scoreGain.connect(master);master.connect(analyser);analyser.connect(context.destination);
-    }
-    if(context.state!=='running')context.resume().catch(()=>{});
-    if(!node&&!fallback&&!loading)loading=prepare().catch(()=>{}).finally(()=>{loading=null});
-  }catch{}
+ try{
+  if(!context){
+   const Audio=window.AudioContext||window.webkitAudioContext
+   context=new Audio({latencyHint:'interactive'})
+   master=context.createGain();scoreGain=context.createGain();analyser=context.createAnalyser()
+   analyser.fftSize=256;master.gain.value=enabled?volume*.85:0
+   scoreGain.connect(master);master.connect(analyser);analyser.connect(context.destination)
+  }
+  if(context.state!=='running')context.resume().catch(()=>{})
+ }catch{}
 }
-// Calling music again after a collision or a difficulty change continues the bar.
-export function music(){unlock();requested=true;syncTransport()}
-export function silence(){requested=false;syncTransport()}
+export function music(){unlock();requested=true;pump()}
+export function silence(){requested=false;stop()}
 export function crash(){
   if(!context||!master||!enabled||!volume)return;
   const t=context.currentTime;
