@@ -1,41 +1,13 @@
-<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#111211"><title>Super Hexagon | Hex Arcade</title><link rel="stylesheet" href="style.css"></head>
-<body>
-<svg class="symbols" xmlns="http://www.w3.org/2000/svg"><defs>
-<symbol id="hex" viewBox="0 0 32 32"><path fill="currentColor" fill-rule="evenodd" d="M8 2h16l8 14-8 14H8L0 16zm3 5-5 9 5 9h10l5-9-5-9zm3 4h4l3 5-3 5h-4l-3-5z"/></symbol>
-<symbol id="vol" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3zm13-1q4 4 0 8m3-11q7 7 0 14"/></symbol>
-<symbol id="muted" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3zm13 0 6 6m0-6-6 6"/></symbol>
-<symbol id="expand" viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5"/></symbol>
-<symbol id="cup" viewBox="0 0 24 24"><path d="M7 4h10v6a5 5 0 0 1-10 0zm0 2H3v2q0 5 5 5m9-7h4v2q0 5-5 5m-4 2v4m-5 1h10"/></symbol>
-<symbol id="play" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M6 3h3v3h4v3h4v2h4v2h-4v2h-4v3H9v3H6z"/></symbol>
-<symbol id="note" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M9 5h3V4h4V3h5v14h-2v2h-4v-1h-1v-3h2v-1h3V7l-8 2v10H9v2H5v-1H3v-4h2v-1h4z"/></symbol>
-<symbol id="stopmusic" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M5 4h5v16H5zm9 0h5v16h-5z"/></symbol>
-</defs></svg>
-<main class="shell">
-<header><div class="brand"><svg><use href="#hex"/></svg> HEX ARCADE</div>
-<nav class="gamePick" aria-label="Game selection"><button type="button" id="pickHex" aria-pressed="true">Super Hexagon</button><button type="button" id="pickDefense" aria-pressed="false">Akka Arrh</button></nav><div class="tools"><button id="acidToggle" type="button" aria-label="Acid Trip" aria-pressed="false" aria-keyshortcuts="V" title="Toggle Acid Trip visuals (V)"><i class="prism" aria-hidden="true"></i><span>ACID TRIP</span><i class="switch" aria-hidden="true"></i></button><button id="sound" aria-label="Mute sound" title="Toggle sound (M)"><svg><use href="#vol"/></svg><span>SOUND ON</span></button><button id="full" aria-label="Enter fullscreen" title="Fullscreen"><svg><use href="#expand"/></svg></button></div></header>
-<section class="screen" id="screen" aria-label="Super Hexagon game">
-<canvas id="game" aria-label="Rotating hexagonal arena"></canvas><div class="shade"></div><div class="scan"></div><i class="corner tl"></i><i class="corner tr"></i><i class="corner bl"></i><i class="corner br"></i>
-<div class="hud"><span class="state"><i></i><span id="status">READY</span></span><div class="hudActions"><label class="patternControl" hidden><span>Liquid pattern</span><select id="pattern" aria-label="Liquid pattern"><option value="-1">Auto blend</option></select></label><div class="record"><svg><use href="#cup"/></svg><span>BEST</span><strong id="best">0.00</strong><small>s</small></div></div></div>
-<div class="menu" id="menu"><h1><span>SUPER</span><b>HEXAGON</b></h1><p id="intro">Rotate through the gaps.<br> Survive as long as you can.</p><div class="selection"><small>DIFFICULTY</small><div class="select"><button id="prev" aria-label="Lower difficulty">‹</button><strong id="level" aria-live="polite">EASY</strong><span class="bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><button id="next" aria-label="Raise difficulty">›</button></div><div id="difficultyDescription"></div></div><button class="primary" id="start"><svg><use href="#play"/></svg><span>START GAME</span><kbd>SPACE</kbd></button><button class="textButton" id="defHelp" hidden>How to play</button></div>
-<div class="live" hidden><div class="timeBox"><strong id="timer">0.00</strong><small>s</small></div><button id="pause" aria-label="Pause game"><svg><use href="#stopmusic"/></svg></button></div>
-<div id="defHud" hidden>
-<div class="deckReadout"><strong id="deckName">UPPER DECK</strong><span id="breachNote"></span></div>
-<div class="defDock"><div class="defCounters"><span>PODS <b id="podCount"></b></span><span>CHAIN <b id="chainCount"></b></span></div>
-<div class="weapons" role="group" aria-label="Selected weapon"><button id="bomb" aria-pressed="true">Bomb</button><button id="shot" aria-pressed="false">Shot <b id="shotCount"></b></button></div><button id="deckSwitch">Lower deck</button></div>
-</div>
-<div class="result" hidden><div class="resultCard"><div id="resultMode"></div><h2 id="resultTitle"></h2>
-<div class="resultStats"><div><small>TIME</small><b id="scoreTime"></b></div><div><small>WALLS PASSED</small><b id="passed"></b></div></div>
-<p id="resultText"></p><button class="primary" id="again"></button><button class="secondary" id="easier"></button><button class="textButton" id="back">Mode select</button></div></div>
-<div class="touchHint" hidden>Hold the left or right half to rotate</div>
-</section>
-<section class="soundtrack" aria-label="Soundtrack player">
-<div class="trackTitle"><span class="trackIcon"><svg><use href="#note"/></svg></span><div><small>ORIGINAL SID SCORE</small><strong>Phase Angle</strong></div></div>
-<div class="scopeWrap" aria-hidden="true"><canvas id="scope"></canvas></div>
-<button id="previewMusic" aria-label="Play soundtrack"><svg><use href="#play"/></svg><span>LISTEN</span></button>
-<div class="volume"><label for="volume">VOLUME</label><input id="volume" type="range" min="0" max="100" value="65"><output for="volume" id="volumeValue">65%</output></div>
-</section>
-<section class="controls" aria-label="Game controls"><div class="controlHead"><span class="dpad" aria-hidden="true">✚</span> CONTROLS</div><div class="keys"><span><kbd>←</kbd> <kbd>→</kbd> <em>or</em> <kbd>A</kbd> <kbd>D</kbd> Rotate</span><span><kbd>SPACE</kbd> Start / Retry</span><span><kbd>ESC</kbd> Pause</span></div><div class="keys defKeys" hidden><span>Click to fire</span><span><kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd> Aim</span><span><kbd>Z</kbd> Bomb</span><span><kbd>X</kbd> Shot</span><span><kbd>C</kbd> Deck</span><span><kbd>ESC</kbd> Pause</span></div><div class="mobilekeys">Hold either side of the arena to rotate.</div></section>
-<dialog id="defGuide"><form method="dialog"><h2>How to play Akka Arrh</h2><p>Defend the pods around your turret for as many waves as you can.</p><h3>Bomb a group</h3><p>Select Bomb and tap a target. Each destroyed drone sends out another shockwave and earns a shot. A new bomb starts a fresh chain.</p><h3>Shoot armored ships</h3><p>Select Shot and tap an armored ship. Precision shots preserve your chain. On a keyboard, aim with the arrows and fire with Z for a bomb or X for a shot.</p><h3>Recover stolen pods</h3><p>When an enemy breaks through, switch to the lower deck with the deck button or C. Shoot the carrier before it escapes. Shots on the lower deck are unlimited.</p><button class="primary">Back to game</button></form></dialog>
-<footer><span id="credit">Original game by <a href="https://superhexagon.com/" target="_blank" rel="noopener">Terry Cavanagh</a></span><span>Sound engine · <a href="https://speccy88.github.io/Web-SID/" target="_blank" rel="noopener">Web-SID</a></span></footer>
-</main><script type="module" src="app.js"></script></body></html>
+<!doctype html><html lang="fr-CA"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#060d1b"><title>Super Hexagon</title><link rel="stylesheet" href="style.css">
+<body><canvas id="gpu"></canvas><canvas id="art"></canvas>
+<header><div class="brand"><svg width="32" height="34" viewBox="0 0 32 34"><path fill="none" stroke="#ff633d" stroke-width="4" d="M16 2 29 10V24L16 32 3 24V10Z M16 11 21 14V20L16 23 11 20V14Z"/></svg>HEX ARCADE</div><div id="tools"><button id="sound" aria-label="Son">Son actif</button><button id="full" aria-label="Plein écran">⛶</button></div></header>
+<main><h1>SUPER<br><span>HEXAGON</span></h1>
+<nav><button>Campagne</button><button>Survie</button><button>Défi du jour</button></nav>
+<section><button id="prev" aria-label="Précédent">‹</button><div><small id="num"></small><h2 id="name"></h2></div><button id="next" aria-label="Suivant">›</button></section>
+<div id="progress"></div><p id="hint"></p>
+<button class="go" id="start">▶︎　JOUER <kbd>ESPACE</kbd></button>
+</main>
+<footer><span id="guide">← →　ou　A / D　 pour tourner</span><span id="api">Canvas 2D</span></footer>
+<div id="hud" hidden><div id="stats"></div><button id="pause" aria-label="Pause">Ⅱ</button><div id="bar"></div><div id="charge"></div></div>
+<aside hidden><article><small id="tag"></small><h2 id="title"></h2><p id="summary"></p><button id="again" class="go"></button><button id="retry">Rejouer</button><button id="back">Menu principal</button></article></aside>
+<script type="module" src="app.js"></script></body></html>

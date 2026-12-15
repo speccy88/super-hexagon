@@ -40,7 +40,34 @@ export function makeRun(level) {
 }
 
 const lane = n => (n + 6) % 6;
+const routes=[
+ [0,1,1,0,-1,-1,0,1,1,-1],
+ [0,1,1,1,1,1,1,0,-1,-1,-1,-1],
+ [0,1,-1,1,-1,1,1,-1,1,-1,1,-1,-1,1],
+ [0,1,2,0,-1,-2,0,1,2,1,0,-2,-1,1,2,0],
+ [0,1,1,-1,-1,-1,2,0,-2,1,1,-1,2,0,-1,-1,1,1],
+ [0,1,2,-1,0,-2,-1,2,0,1,1,-2,1,-1,-1,2,1,0,-2,1]
+];
+export function mission(index,seed){
+ const daily=index===6;
+ const run=makeRun([1,1,2,2,3,4,2][index]);
+ run.route=daily?Array.from({length:18},(_,i)=>{
+   seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+   return i===0?0:[1,1,-1,-1,2,-2,0][seed%7]
+ }):routes[index];
+ run.index=index;run.charge=0;run.breakTime=-1;
+ return run;
+}
 function spawnWall(run, random) {
+  if(run.route){
+    const i=run.spawned++,n=run.index;
+    run.gap=lane(run.gap+run.route[i]);
+    const open=[run.gap];
+    if(n<2||i%4===0)open.push(lane(run.gap+1));
+    if(n===0||n===3)open.push(lane(run.gap+(n===0?-1:3)));
+    run.walls.push({r:1.56,width:.078,open,target:(run.gap+.5)*sector,passed:false});
+    return;
+  }
   const mode = modes[run.level];
   const practice = mode.id === 'practice';
   const easy = mode.id === 'easy';
@@ -129,21 +156,24 @@ export function advance(run, dt, direction, random = Math.random) {
 
   const pace = 1 + Math.min(run.time / 140, mode.ramp);
   run.spawn -= dt;
-  if (run.spawn <= 0) {
+  if (run.spawn <= 0 && (!run.route||run.spawned<run.route.length)) {
     spawnWall(run, random);
     run.spawn += mode.interval / pace;
   }
 
   for (const wall of run.walls) {
     wall.r -= mode.speed * pace * dt;
-    if (hitsWall(wall, run.angle)) {
-      run.alive = false;
+    if (!wall.broken && hitsWall(wall, run.angle)) {
+      if(run.charge===4){
+        run.charge=0;run.chain=0;run.breakTime=run.time;wall.broken=true;wall.checked=true;
+      } else {
+      run.alive = false;}
       return;
     }
     if (!wall.checked && wall.r + wall.width/2 <= playerR/.8660254) {
       wall.checked=true;
       if(Math.abs(wrap(run.angle-wall.target+Math.PI)-Math.PI)<.22){
-        run.gems++;
+        run.gems++;if(run.route)run.charge=Math.min(4,run.charge+1);
         run.peak=Math.max(run.peak,++run.chain);
         run.lastGem=run.time;
         run.gemAngle=wall.target;
