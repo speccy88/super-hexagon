@@ -7,18 +7,18 @@ const save=(k,v)=>{try{localStorage.setItem('hexarcade.'+k,v)}catch{}}
 let moving=!get('fixedCamera')
 function cameraButton(){
  const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches
- $('#camera').textContent=reduced?'Mouvements réduits':moving?'Vue dynamique':'Vue fixe'
+ $('#camera').textContent=reduced?'Reduced motion':moving?'Dynamic view':'Fixed view'
  $('#camera').disabled=reduced
  $('#camera').setAttribute('aria-pressed',String(moving&&!reduced))
 }
 $('#camera').onclick=()=>{moving=!moving;save('fixedCamera',Number(!moving));cameraButton()}
 cameraButton()
-const names=['Initiation','Spirale','Zigzag','Bifurcation','Inversion','Convergence']
-const tips=['Traverse les ouvertures. Quatre diamants chargent un bouclier.','Suis la spirale et anticipe son changement de sens.','Alterne gauche et droite. Repère les doubles déplacements.','Choisis entre le passage le plus proche et celui du diamant.','Anticipe les inversions de rotation et les sauts de deux secteurs.','Combine les motifs précédents à pleine vitesse.']
-const levels=['Entraînement','Facile','Normal','Difficile','Extrême']
+const names=['Introduction','Spiral','Zigzag','Fork','Reversal','Convergence']
+const tips=['Pass through the gaps. Four diamonds charge a shield.','Follow the spiral and anticipate its reversal.','Alternate left and right. Watch for two-sector shifts.','Choose the nearest gap or the one with a diamond.','Anticipate rotation reversals and two-sector jumps.','Combine the previous patterns at full speed.']
+const levels=['Practice','Easy','Normal','Hard','Extreme']
 let personalBest=0,variant=0,checkpoints=[],checkpoint,mode=0,stage=Math.min(5,get('chapter')),level=1,state='menu',run,key,stamp,started=false,muted=get('muted2'),last=null,clock=0
 const keys=new Set(),touch=new Map(),coarse=matchMedia('(pointer:coarse)').matches
-if(coarse)$('#guide').textContent='Maintiens le côté gauche ou droit'
+if(coarse)$('#guide').textContent='Hold the left or right side'
 function theme(){
  if(!started)return
  if(muted||state==='pause'||document.hidden)silence()
@@ -28,7 +28,7 @@ $("#song").onclick=()=>{started=true;muted=0;audio();nextTrack()}
 function activate(){started=true;theme()}
 addEventListener('pointerdown',e=>{if(!e.target.closest('#sound'))activate()},{once:true})
 addEventListener('keydown',activate,{once:true})
-function audio(){soundOn(!muted);$('#sound').textContent=muted?'Son coupé':'Son actif';save('muted2',muted);started=started||!!navigator.userActivation?.isActive;theme()}
+function audio(){soundOn(!muted);$('#sound').textContent=muted?'Sound off':'Sound on';save('muted2',muted);started=started||!!navigator.userActivation?.isActive;theme()}
 audio()
 $('#sound').onclick=()=>{started=true;muted=+!muted;audio()}
 if(!document.fullscreenEnabled)$('#full').hidden=true
@@ -42,17 +42,17 @@ function best(){return Math.max(get(key),mode===1&&level>=2?get('best'+(level-2)
 function menu(){
  state='menu';prepare();theme();show()
  tabs.forEach((b,i)=>{b.classList.toggle('on',mode===i);b.setAttribute('aria-pressed',mode===i)})
- $('#num').textContent=mode===3?'Épreuve 0'+(variant+1)+' / 04':mode===0?'Parcours 0'+(stage+1)+' / 06':mode===1?'Difficulté '+(level+1)+' / 5':stamp
- $('#name').textContent=mode===3?variants[variant].name:mode===0?names[stage]:mode===1?levels[level]:'Circuit quotidien'
+ $('#num').textContent=mode===3?'Challenge 0'+(variant+1)+' / 04':mode===0?'Stage 0'+(stage+1)+' / 06':mode===1?'Difficulty '+(level+1)+' / 5':stamp
+ $('#name').textContent=mode===3?variants[variant].name:mode===0?names[stage]:mode===1?levels[level]:'Daily course'
  for(const q of ['#prev','#next'])$(q).style.visibility=mode===2?'hidden':''
  $('#progress').innerHTML=Array.from({length:[6,5,1,4][mode]},(_,i)=>'<i class="'+(i===[stage,level,0,variant][mode]?'sel':(!mode&&get('win.'+i)||mode===3&&get('win.arcade.'+i))?'done':'')+'"></i>').join('')
  const medals=get('medals.'+key)
  $('#name').textContent+=medals?' '+ '★'.repeat(medals):''
  if(mode===3){
-  $('#hint').textContent=variants[variant].tip+' '+(variant===3?best().toFixed(2)+' / 60 s':best()+'/'+run.route.length+' portes.')
+  $('#hint').textContent=variants[variant].tip+' '+(variant===3?best().toFixed(2)+' / 60 s':best()+'/'+run.route.length+' gates.')
   return
  }
- $('#hint').textContent=mode===1?'Évite les murs sans bouclier. Record de survie : '+best().toFixed(2)+' s.':(mode===2?'Même parcours pour tous jusqu’à minuit au Québec.':tips[stage])+' '+(get('win.'+key)||(!mode&&get('win.'+stage))?'✓ ':'')+best()+'/'+run.route.length+' portes.'
+ $('#hint').textContent=mode===1?'Avoid the walls without a shield. Survival record: '+best().toFixed(2)+' s.':(mode===2?'The same course for everyone until midnight in Quebec.':tips[stage])+' '+(get('win.'+key)||(!mode&&get('win.'+stage))?'✓ ':'')+best()+'/'+run.route.length+' gates.'
 }
 function show(){
  keys.clear();touch.clear();last=null
@@ -73,7 +73,7 @@ const stats=$('#stats'),charge=$('#charge'),bar=$('#bar')
 let lastProgress=-1
 function hud(){
  const sprint=run.variant===3
- const text=(run.training?'65 % · ':'')+(sprint?Math.max(0,60-run.time).toFixed(2)+' s':run.route?run.cleared+' / '+run.route.length+' portes':run.time.toFixed(2)+' s')+'   ·   ♦ '+run.gems
+ const text=(run.training?'65% · ':'')+(sprint?Math.max(0,60-run.time).toFixed(2)+' s':run.route?run.cleared+' / '+run.route.length+' gates':run.time.toFixed(2)+' s')+'   ·   ♦ '+run.gems
  if(stats.textContent!==text)stats.textContent=text
  const target=15*(1+Math.floor(run.time/15))
  const progress=mode===1?100*(run.time%15)/15:sprint?Math.min(100,run.time*100/60):run.route?100*run.cleared/run.route.length:0
@@ -82,8 +82,8 @@ function hud(){
   const ready=run.time-run.flipped>=.55
   if($('#flip').disabled===ready)$('#flip').disabled=!ready
  }
- const objective=personalBest>0&&run.time<personalBest&&personalBest<target?('Record à '+personalBest.toFixed(2)+' s'):run.time>=personalBest&&personalBest>0&&run.time-personalBest<2&&!run.training?'Nouveau record':('Objectif '+target+' s')
- const shield=mode===1?objective+' · Série ×'+run.chain:sprint?'Phase '+Math.min(4,1+Math.floor(run.time/15))+' / 4  ·  Série ×'+run.chain:run.route?run.time-run.breakTime<.7?'Impact absorbé':run.charge===4?'⬡ Bouclier actif':'Bouclier  '+'◆'.repeat(run.charge)+'◇'.repeat(4-run.charge):'Série ×'+run.chain
+ const objective=personalBest>0&&run.time<personalBest&&personalBest<target?('Record at '+personalBest.toFixed(2)+' s'):run.time>=personalBest&&personalBest>0&&run.time-personalBest<2&&!run.training?'New record':('Target '+target+' s')
+ const shield=mode===1?objective+' · Streak ×'+run.chain:sprint?'Phase '+Math.min(4,1+Math.floor(run.time/15))+' / 4  ·  Streak ×'+run.chain:run.route?run.time-run.breakTime<.7?'Impact absorbed':run.charge===4?'⬡ Shield active':'Shield  '+'◆'.repeat(run.charge)+'◇'.repeat(4-run.charge):'Streak ×'+run.chain
  if(charge.textContent!==shield)charge.textContent=shield
 }
 function stop(s){
@@ -102,16 +102,16 @@ function stop(s){
  }
  if(!pause&&!win&&!run.training)checkpoint=checkpoints[0]
  $('#practice').hidden=pause||win||!checkpoint
- if(!$('#practice').hidden)$('#practice').textContent='Reprendre à '+checkpoint.time.toFixed(1)+' s · vitesse 65 %'
+ if(!$('#practice').hidden)$('#practice').textContent='Resume at '+checkpoint.time.toFixed(1)+' s · 65% speed'
  if(!win||run.training)$('#tag').textContent=$('#name').textContent
- $('#title').textContent=pause?'Pause':win?(!mode&&stage===5?'Finale réussie':'Parcours réussi'):'Collision'
- $('#summary').innerText=$('#stats').textContent+'\nMeilleure série ×'+run.peak+' · '+(run.route?'Record de diamants : '+get('gems.'+key):'Record : '+best().toFixed(2)+' s')
+ $('#title').textContent=pause?'Pause':win?(!mode&&stage===5?'Final completed':'Stage completed'):'Collision'
+ $('#summary').innerText=$('#stats').textContent+'\nBest streak ×'+run.peak+' · '+(run.route?'Diamond record: '+get('gems.'+key):'Record: '+best().toFixed(2)+' s')
  if(run.training){
-  $('#tag').textContent='Entraînement · hors classement'
-  $('#summary').innerText='Le ralenti est à 65 %. Les arcs verts indiquent les ouvertures.'
- }else if(win)$('#summary').innerText+='\nÉtoiles : arrivée, 60 % et 100 % des diamants.'
- if(run.variant===3&&!run.training)$('#summary').innerText='Temps tenu : '+run.time.toFixed(2)+' s · Record : '+best().toFixed(2)+' s\n'+run.gems+' diamants · Meilleure série ×'+run.peak
- $('#again').textContent=pause?'Reprendre':run.training?'Rejouer à vitesse normale':win&&mode===3&&variant<3?'Épreuve suivante':win&&!mode&&stage<5?'Parcours suivant':'Rejouer'
+  $('#tag').textContent='Practice · unranked'
+  $('#summary').innerText='Slow motion runs at 65% speed. Green arcs show the gaps.'
+ }else if(win)$('#summary').innerText+='\nStars: finish, 60% and 100% of diamonds.'
+ if(run.variant===3&&!run.training)$('#summary').innerText='Time survived: '+run.time.toFixed(2)+' s · Record: '+best().toFixed(2)+' s\n'+run.gems+' diamonds · Best streak ×'+run.peak
+ $('#again').textContent=pause?'Resume':run.training?'Retry at normal speed':win&&mode===3&&variant<3?'Next challenge':win&&!mode&&stage<5?'Next stage':'Retry'
  $('#camera').hidden=!pause
  $('#retry').hidden=!(pause||win&&!run.training&&((!mode&&stage<5)||(mode===3&&variant<3)))
 }

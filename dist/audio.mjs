@@ -51,7 +51,7 @@ function load(chunk){
  .then(r=>{if(!r.ok)throw Error(r.status);return r.arrayBuffer()})
  .then(data=>context.decodeAudioData(data))
  .then(buffer=>{
-  if(Math.abs(buffer.duration-(chunk.until-chunk.at))>.002)throw Error('Durée incorrecte')
+  if(Math.abs(buffer.duration-(chunk.until-chunk.at))>.002)throw Error('Incorrect duration')
   return buffer
  }).catch(e=>{if(ctrl.signal.aborted)throw e;compat=true;return synthesize(chunk)})
  request.then(buffer=>{
@@ -110,7 +110,7 @@ function pump(){
   if(playing){stop();position=missing.at}
   const item=cache.get(missing.key)
   if(item.failed){
-   song.textContent='Nouvel essai…  ⏭︎'
+   song.textContent='Retrying…  ⏭︎'
    if(!item.retry)item.retry=setTimeout(()=>{if(cache.get(missing.key)===item)cache.delete(missing.key)},2000)
   }
   return

@@ -1,7 +1,7 @@
 {
   "name":"Super Hexagon",
   "short_name":"Super Hexagon",
-  "lang":"fr-CA",
+  "lang":"en-CA",
   "start_url":"./",
   "scope":"./",
   "display":"standalone",

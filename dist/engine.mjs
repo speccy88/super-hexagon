@@ -59,10 +59,10 @@ export function mission(index,seed){
  return run;
 }
 export const variants=[
- {name:'Demi-tour',tip:'Saute à l’opposé avec le bouton 180° ou la barre d’espace.',level:2,hue:271,steps:[0,3,1,3,-1,3,3,1,1,3,-1,-1,3,1,3,3,-1,3]},
- {name:'Arène mobile',tip:'Tourne les murs pour faire passer la flèche fixe dans les ouvertures.',level:1,hue:174,steps:[0,1,1,-1,1,-1,-1,2,1,-1,-2,0,2,1,-1,2,-1,1]},
- {name:'Octogone',tip:'Huit secteurs plus étroits. Vise les diamants pour charger ton bouclier.',level:2,hue:331,steps:[0,1,2,1,-1,-2,1,2,-2,-1,-1,2,2,-1,1,-2,2,1,-2,1]},
- {name:'60 secondes',tip:'Quatre phases de 15 s. Le rythme accélère à chaque phase. Aucun bouclier.',level:2,hue:30}
+ {name:'U-turn',tip:'Jump to the opposite side with the 180° button or Space.',level:2,hue:271,steps:[0,3,1,3,-1,3,3,1,1,3,-1,-1,3,1,3,3,-1,3]},
+ {name:'Moving arena',tip:'Rotate the walls to guide the fixed arrow through the gaps.',level:1,hue:174,steps:[0,1,1,-1,1,-1,-1,2,1,-1,-2,0,2,1,-1,2,-1,1]},
+ {name:'Octagon',tip:'Eight narrower sectors. Aim for diamonds to charge your shield.',level:2,hue:331,steps:[0,1,2,1,-1,-2,1,2,-2,-1,-1,2,2,-1,1,-2,2,1,-2,1]},
+ {name:'60 seconds',tip:'Four 15-second phases. The pace increases each phase. No shield.',level:2,hue:30}
 ]
 export function arcade(id){
  const v=variants[id],run=makeRun(v.level)
